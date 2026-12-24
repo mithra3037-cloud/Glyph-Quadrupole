@@ -192,14 +192,37 @@
 
   // --- Input Handlers ---
   function handleKeyDown(event) {
+    if (
+      event.code === "Space" ||
+      event.code === "ArrowUp" ||
+      event.code === "ArrowDown" ||
+      event.code === "ArrowLeft" ||
+      event.code === "ArrowRight"
+    ) {
+      event.preventDefault();
+    }
+
     gameState.input.keys.add(event.code);
+
+    if (gameState.mode === "menu") {
+      if (event.code === "Enter") {
+        startGame();
+      } else if (event.code.startsWith("Digit")) {
+        const num = Number(event.code.replace("Digit", ""));
+        if (num >= 1 && num <= LEVELS.length) {
+          gameState.selectedLevelId = LEVELS[num - 1].id;
+          renderLevelCards();
+        }
+      }
+      return;
+    }
 
     if (event.code === "Escape" && (gameState.mode === "playing" || gameState.mode === "paused")) {
       showMenu();
-    } else if (event.code === "Enter" && gameState.mode === "menu") {
-      startGame();
     } else if (event.code === "KeyP" && (gameState.mode === "playing" || gameState.mode === "paused")) {
       togglePause();
+    } else if (event.code === "KeyR" && (gameState.mode === "playing" || gameState.mode === "paused")) {
+      startGame();
     } else if (event.code === "Space" && gameState.mode === "playing") {
       gameState.polarity *= -1;
       gameState.player.charge = gameState.polarity;
@@ -236,6 +259,17 @@
     return -1;
   }
 
+  function findPoleAt(x, y) {
+    const poles = gameState.field.quadrupole.poles;
+    for (let i = 0; i < poles.length; i++) {
+      const pole = poles[i];
+      if (Math.hypot(x - pole.x, y - pole.y) <= pole.radius + 8) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   function updatePointerPosition(event) {
     const rect = canvas.getBoundingClientRect();
     const scaleX = BASE_WIDTH / rect.width;
@@ -258,7 +292,13 @@
       } else {
         const hIdx = findNodeAt(px, py);
         gameState.field.hoveredNodeIdx = hIdx;
-        canvas.style.cursor = hIdx >= 0 ? "grab" : "default";
+        if (hIdx >= 0) {
+          canvas.style.cursor = "grab";
+        } else if (findPoleAt(px, py) >= 0) {
+          canvas.style.cursor = "pointer";
+        } else {
+          canvas.style.cursor = "default";
+        }
       }
     } else {
       canvas.style.cursor = "default";
@@ -277,7 +317,17 @@
         gameState.field.dragStartY = gameState.input.pointer.y;
         gameState.field.dragMoved = false;
         canvas.style.cursor = "grabbing";
+      } else if (findPoleAt(gameState.input.pointer.x, gameState.input.pointer.y) >= 0) {
+        alternateQuadrupolePhase();
       }
+    }
+  }
+
+  function handleContextMenu(event) {
+    event.preventDefault();
+    if (gameState.mode === "playing") {
+      gameState.player.charge *= -1;
+      gameState.moves += 1;
     }
   }
 
@@ -1390,6 +1440,7 @@
     window.addEventListener("keyup", handleKeyUp);
     canvas.addEventListener("pointermove", updatePointerPosition);
     canvas.addEventListener("pointerdown", handlePointerDown);
+    canvas.addEventListener("contextmenu", handleContextMenu);
     window.addEventListener("pointerup", handlePointerUp);
     startBtn.addEventListener("click", startGame);
     menuBtn.addEventListener("click", showMenu);
