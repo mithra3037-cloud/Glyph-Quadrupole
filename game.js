@@ -54,6 +54,8 @@
       strength: 1.0,
     },
 
+    dust: [],
+
     input: {
       keys: new Set(),
       pointer: { x: BASE_WIDTH / 2, y: BASE_HEIGHT / 2, isDown: false },
@@ -205,9 +207,36 @@
     gameState.input.pointer.isDown = false;
   }
 
+  // --- Ambient Dust Particles ---
+  function initDust() {
+    gameState.dust = [];
+    const count = 36;
+    for (let i = 0; i < count; i++) {
+      gameState.dust.push({
+        x: Math.random() * BASE_WIDTH,
+        y: Math.random() * BASE_HEIGHT,
+        r: 1 + Math.random() * 2.2,
+        vx: 14 + Math.random() * 22,
+        vy: -3 + Math.random() * 8,
+        alpha: 0.14 + Math.random() * 0.22,
+      });
+    }
+  }
+
+  function updateDust(dt) {
+    for (const mote of gameState.dust) {
+      mote.x += mote.vx * dt;
+      mote.y += mote.vy * dt + Math.sin(gameState.elapsed * 1.3 + mote.r) * 0.15;
+      if (mote.x > BASE_WIDTH + 6) mote.x = -6;
+      if (mote.y > BASE_HEIGHT + 6) mote.y = -6;
+      if (mote.y < -6) mote.y = BASE_HEIGHT + 6;
+    }
+  }
+
   // --- Simulation Update (Fixed Timestep) ---
   function updateFixed(dt) {
     gameState.elapsed += dt;
+    updateDust(dt);
 
     if (gameState.mode !== "playing") {
       return;
@@ -238,26 +267,142 @@
   }
 
   // --- Canvas Rendering System ---
+  const MONOLITHS = [
+    { x: 42, y: 42, w: 68, h: 68, glyph: "◈" },
+    { x: BASE_WIDTH - 110, y: 42, w: 68, h: 68, glyph: "◇" },
+    { x: 42, y: BASE_HEIGHT - 110, w: 68, h: 68, glyph: "◇" },
+    { x: BASE_WIDTH - 110, y: BASE_HEIGHT - 110, w: 68, h: 68, glyph: "◈" },
+  ];
+
   const Renderer = {
     clear() {
-      ctx.fillStyle = "#111622";
+      const grad = ctx.createRadialGradient(
+        gameState.width * 0.48,
+        gameState.height * 0.44,
+        80,
+        gameState.width * 0.5,
+        gameState.height * 0.5,
+        gameState.width * 0.68
+      );
+      grad.addColorStop(0, "#d8b382");
+      grad.addColorStop(0.55, "#b78856");
+      grad.addColorStop(1, "#7c5433");
+      ctx.fillStyle = grad;
       ctx.fillRect(0, 0, gameState.width, gameState.height);
     },
 
     drawGrid() {
-      const step = 40;
-      ctx.strokeStyle = "rgba(120, 150, 200, 0.08)";
-      ctx.lineWidth = 1;
+      // Weathered sandstone flagstones
+      const tileW = 80;
+      const tileH = 60;
+      ctx.save();
+      for (let row = 0; row < Math.ceil(gameState.height / tileH); row++) {
+        for (let col = 0; col < Math.ceil(gameState.width / tileW); col++) {
+          const offsetX = row % 2 === 0 ? 0 : tileW * 0.5;
+          const x = col * tileW - offsetX;
+          const y = row * tileH;
+          const shade = ((row * 31 + col * 17) % 11) - 5;
+
+          ctx.fillStyle = shade >= 0
+            ? `rgba(248, 224, 184, ${(shade * 0.012).toFixed(3)})`
+            : `rgba(74, 46, 24, ${(-shade * 0.016).toFixed(3)})`;
+          ctx.fillRect(x + 1, y + 1, tileW - 2, tileH - 2);
+
+          ctx.strokeStyle = "rgba(86, 56, 32, 0.22)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, tileW, tileH);
+        }
+      }
+      ctx.restore();
+    },
+
+    drawCourtMarkings() {
+      const pad = 54;
+      const cx = gameState.width / 2;
+      const cy = gameState.height / 2;
+
+      ctx.save();
+      // Outer recessed court border
+      ctx.strokeStyle = "rgba(92, 60, 34, 0.5)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(pad, pad, gameState.width - pad * 2, gameState.height - pad * 2);
+
+      // Inner sunlit inlay line
+      ctx.strokeStyle = "rgba(255, 232, 188, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(pad + 6, pad + 6, gameState.width - (pad + 6) * 2, gameState.height - (pad + 6) * 2);
+
+      // Center quadrupole axis lines
+      ctx.strokeStyle = "rgba(92, 60, 34, 0.22)";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      for (let x = 0; x <= gameState.width; x += step) {
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, gameState.height);
-      }
-      for (let y = 0; y <= gameState.height; y += step) {
-        ctx.moveTo(0, y);
-        ctx.lineTo(gameState.width, y);
-      }
+      ctx.moveTo(cx, pad + 18);
+      ctx.lineTo(cx, gameState.height - pad - 18);
+      ctx.moveTo(pad + 18, cy);
+      ctx.lineTo(gameState.width - pad - 18, cy);
       ctx.stroke();
+
+      // Sunlit center medallion
+      ctx.beginPath();
+      ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(235, 200, 148, 0.22)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(104, 68, 38, 0.42)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    },
+
+    drawMonoliths() {
+      const pulse = 0.55 + 0.45 * Math.sin(gameState.elapsed * 2.1);
+
+      for (const m of MONOLITHS) {
+        ctx.save();
+        // Diagonal desert sun shadow cast to bottom-right
+        ctx.fillStyle = "rgba(44, 26, 14, 0.32)";
+        ctx.beginPath();
+        ctx.moveTo(m.x + m.w, m.y);
+        ctx.lineTo(m.x + m.w + 34, m.y + 30);
+        ctx.lineTo(m.x + m.w + 34, m.y + m.h + 30);
+        ctx.lineTo(m.x + 30, m.y + m.h + 30);
+        ctx.lineTo(m.x, m.y + m.h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Monolith base stone
+        const stoneGrad = ctx.createLinearGradient(m.x, m.y, m.x + m.w, m.y + m.h);
+        stoneGrad.addColorStop(0, "#d9b78a");
+        stoneGrad.addColorStop(0.5, "#9c7046");
+        stoneGrad.addColorStop(1, "#5c3d24");
+        ctx.fillStyle = stoneGrad;
+        ctx.fillRect(m.x, m.y, m.w, m.h);
+
+        // Top carved bevel
+        ctx.fillStyle = "#c9a374";
+        ctx.fillRect(m.x + 8, m.y + 8, m.w - 16, m.h - 16);
+        ctx.strokeStyle = "rgba(74, 46, 24, 0.6)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(m.x + 8, m.y + 8, m.w - 16, m.h - 16);
+
+        // Outer border highlight (sunlit top-left edge)
+        ctx.strokeStyle = "rgba(255, 236, 200, 0.45)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(m.x, m.y + m.h);
+        ctx.lineTo(m.x, m.y);
+        ctx.lineTo(m.x + m.w, m.y);
+        ctx.stroke();
+
+        // Glowing carved glyph in monolith center
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = `rgba(110, 198, 255, ${(0.55 + pulse * 0.4).toFixed(3)})`;
+        ctx.font = "600 24px system-ui, sans-serif";
+        ctx.shadowColor = "rgba(78, 172, 255, 0.6)";
+        ctx.shadowBlur = 10;
+        ctx.fillText(m.glyph, m.x + m.w / 2, m.y + m.h / 2 + 1);
+        ctx.restore();
+      }
     },
 
     drawAmbientField() {
@@ -266,16 +411,27 @@
       const ringCount = 3;
 
       for (let i = 0; i < ringCount; i++) {
-        const radius = 90 + i * 75 + Math.sin(gameState.elapsed * 1.4 + i) * 10;
+        const radius = 90 + i * 75 + Math.sin(gameState.elapsed * 1.4 + i) * 8;
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.strokeStyle =
           gameState.mode === "menu"
-            ? `rgba(110, 168, 254, ${(0.12 - i * 0.03).toFixed(3)})`
-            : `rgba(148, 179, 224, ${(0.14 - i * 0.03).toFixed(3)})`;
+            ? `rgba(255, 238, 204, ${(0.22 - i * 0.05).toFixed(3)})`
+            : `rgba(88, 180, 255, ${(0.2 - i * 0.045).toFixed(3)})`;
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
+    },
+
+    drawDust() {
+      ctx.save();
+      for (const mote of gameState.dust) {
+        ctx.beginPath();
+        ctx.arc(mote.x, mote.y, mote.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 238, 196, ${mote.alpha.toFixed(3)})`;
+        ctx.fill();
+      }
+      ctx.restore();
     },
 
     drawPlayer() {
@@ -313,22 +469,22 @@
         ctx.save();
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillStyle = "rgba(155, 176, 209, 0.55)";
-        ctx.font = "400 14px system-ui, -apple-system, sans-serif";
+        ctx.fillStyle = "rgba(42, 26, 14, 0.72)";
+        ctx.font = "500 13px system-ui, -apple-system, sans-serif";
         ctx.fillText(
           "WASD / Arrows to move  •  Space to flip polarity  •  P to pause  •  Esc for menu",
           cx,
-          gameState.height - 22
+          gameState.height - 20
         );
 
         // Minimal corner state readout
         ctx.textAlign = "left";
-        ctx.fillStyle = "rgba(155, 176, 209, 0.72)";
-        ctx.font = "500 12px ui-monospace, SFMono-Regular, Consolas, monospace";
+        ctx.fillStyle = "rgba(42, 26, 14, 0.85)";
+        ctx.font = "600 12px ui-monospace, SFMono-Regular, Consolas, monospace";
         ctx.fillText(
           `FPS ${gameState.perf.fps}  |  Score ${gameState.score}/${level.targetScore}  |  Time ${gameState.levelTime.toFixed(1)}s  |  Polarity ${gameState.polarity > 0 ? "+" : "−"}`,
-          16,
-          gameState.height - 46
+          122,
+          gameState.height - 64
         );
         ctx.restore();
       } else if (gameState.mode === "paused") {
@@ -350,7 +506,10 @@
     render() {
       this.clear();
       this.drawGrid();
+      this.drawCourtMarkings();
       this.drawAmbientField();
+      this.drawMonoliths();
+      this.drawDust();
       this.drawPlayer();
       this.drawOverlayText();
     },
@@ -394,6 +553,7 @@
     menuBtn.addEventListener("click", showMenu);
 
     renderLevelCards();
+    initDust();
     resizeCanvas();
     showMenu();
 
