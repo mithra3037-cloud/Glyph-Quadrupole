@@ -24,10 +24,54 @@
   const MAX_FRAME_DT = 0.05;
 
   const LEVELS = [
-    { id: 1, name: "Calibration", difficulty: "Easy", accent: "#6ea8fe", targetScore: 100 },
-    { id: 2, name: "Dipole Drift", difficulty: "Easy", accent: "#5cd6c8", targetScore: 200 },
-    { id: 3, name: "Harmonic Grid", difficulty: "Medium", accent: "#a688ff", targetScore: 350 },
-    { id: 4, name: "Resonance Core", difficulty: "Hard", accent: "#ff9b6a", targetScore: 500 },
+    {
+      id: 1,
+      name: "Calibration",
+      difficulty: "Easy",
+      accent: "#6ea8fe",
+      targetScore: 100,
+      ionSpeedScale: 0.85,
+      focusThreshold: 8.5,
+      scoreRate: 3.0,
+      autoCycle: false,
+      objective: "Guide ions down the centerline to calibrate the monolith.",
+    },
+    {
+      id: 2,
+      name: "Dipole Drift",
+      difficulty: "Easy",
+      accent: "#5cd6c8",
+      targetScore: 200,
+      ionSpeedScale: 1.0,
+      focusThreshold: 7.0,
+      scoreRate: 2.6,
+      autoCycle: false,
+      objective: "Balance Nodes A & B across both bypass loops.",
+    },
+    {
+      id: 3,
+      name: "Harmonic Grid",
+      difficulty: "Medium",
+      accent: "#a688ff",
+      targetScore: 350,
+      ionSpeedScale: 1.15,
+      focusThreshold: 6.5,
+      scoreRate: 2.5,
+      autoCycle: true,
+      objective: "Hold focus through the alternating 4-pole field.",
+    },
+    {
+      id: 4,
+      name: "Resonance Core",
+      difficulty: "Hard",
+      accent: "#ff9b6a",
+      targetScore: 500,
+      ionSpeedScale: 1.3,
+      focusThreshold: 5.5,
+      scoreRate: 2.4,
+      autoCycle: true,
+      objective: "Master high-speed ion alignment to stabilize the core.",
+    },
   ];
 
   // --- Custom Game State ---
@@ -202,10 +246,18 @@
   function startGame() {
     const level = getSelectedLevel();
     resetLevelState();
+    gameState.field.quadrupole.autoCycle = Boolean(level.autoCycle);
+    gameState.field.focusThreshold = level.focusThreshold || 6.5;
+    gameState.field.scoreRate = level.scoreRate || 2.5;
+    for (const ion of gameState.field.ions) {
+      ion.baseSpeed *= level.ionSpeedScale || 1;
+      ion.alongSpeed = ion.baseSpeed * gameState.polarity;
+    }
     gameState.mode = "playing";
     hudLevelLabel.textContent = `Level ${level.id}: ${level.name}`;
     menuOverlay.classList.add("hidden");
     hudOverlay.classList.remove("hidden");
+    showFeedback(level.objective || `Level ${level.id} Started`, "#ffe28a", 2.8);
     updateHUD();
   }
 
@@ -614,12 +666,13 @@
         if (ion.trail.length > 8) ion.trail.shift();
 
         // Ion-focusing evaluation: reward ions guided near the tube centerline
-        const focusThreshold = 6.5;
+        const focusThreshold = gameState.field.focusThreshold || 6.5;
+        const scoreRate = gameState.field.scoreRate || 2.5;
         ion.focused = Math.abs(ion.offset) <= focusThreshold;
         if (ion.focused) {
           ion.focusTime += dt;
           if (gameState.mode === "playing") {
-            gameState.score = Math.round((gameState.score + dt * 2.5) * 10) / 10;
+            gameState.score = Math.round((gameState.score + dt * scoreRate) * 10) / 10;
           }
         } else {
           ion.focusTime = 0;
