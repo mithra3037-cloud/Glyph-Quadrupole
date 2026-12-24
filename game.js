@@ -1269,13 +1269,16 @@
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
 
-      // 1. Cast shadow beneath conduit casing
+      // 1. Cast shadow beneath conduit casing (use translate to avoid per-frame array allocation)
+      ctx.save();
+      ctx.translate(4, 5);
       ctx.strokeStyle = "rgba(44, 26, 14, 0.28)";
       ctx.lineWidth = TUBE_HALF_WIDTH * 2 + 18;
       for (const pts of TUBE_PATHS) {
-        tracePath(pts.map((p) => ({ x: p.x + 4, y: p.y + 5 })));
+        tracePath(pts);
         ctx.stroke();
       }
+      ctx.restore();
 
       // 2. Outer bronze/sandstone boundary walls
       ctx.strokeStyle = "#5c3d24";
@@ -1931,8 +1934,12 @@
         ctx.textAlign = "left";
         ctx.fillStyle = "rgba(42, 26, 14, 0.85)";
         ctx.font = "600 12px ui-monospace, SFMono-Regular, Consolas, monospace";
+        const timeStr =
+          gameState.field.timeLimit > 0
+            ? `Left ${Math.max(0, gameState.field.timeLimit - gameState.levelTime).toFixed(1)}s`
+            : `Time ${gameState.levelTime.toFixed(1)}s`;
         ctx.fillText(
-          `FPS ${gameState.perf.fps}  |  Score ${Math.floor(gameState.score)}/${level.targetScore}  |  Focus ${gameState.field.focusedCount || 0}/${gameState.field.ions.length}  |  Time ${gameState.levelTime.toFixed(1)}s  |  Polarity ${gameState.polarity > 0 ? "+" : "−"}`,
+          `FPS ${gameState.perf.fps}  |  Lives ${gameState.lives}  |  Score ${Math.floor(gameState.score)}/${level.targetScore}  |  Focus ${gameState.field.focusedCount || 0}/${gameState.field.ions.length}  |  ${timeStr}`,
           122,
           gameState.height - 64
         );
