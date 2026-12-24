@@ -311,6 +311,42 @@
     { x: BASE_WIDTH - 155, y: BASE_HEIGHT - 58, rx: 58, ry: 16, rot: -0.14 },
   ];
 
+  // Winding ion-focusing tube pathways (main S-curve conduit + connected upper/lower bypass loops)
+  const TUBE_HALF_WIDTH = 22;
+  const TUBE_PATHS = [
+    [
+      { x: 64, y: 300 },
+      { x: 170, y: 300 },
+      { x: 240, y: 185 },
+      { x: 380, y: 185 },
+      { x: 480, y: 300 },
+      { x: 580, y: 415 },
+      { x: 720, y: 415 },
+      { x: 790, y: 300 },
+      { x: BASE_WIDTH - 64, y: 300 },
+    ],
+    // Connected lower-left to center branch
+    [
+      { x: 170, y: 300 },
+      { x: 240, y: 415 },
+      { x: 380, y: 415 },
+      { x: 480, y: 300 },
+    ],
+    // Connected center to upper-right branch
+    [
+      { x: 480, y: 300 },
+      { x: 580, y: 185 },
+      { x: 720, y: 185 },
+      { x: 790, y: 300 },
+    ],
+  ];
+
+  const TUBE_JUNCTIONS = [
+    { x: 170, y: 300, r: 28 },
+    { x: 480, y: 300, r: 34 },
+    { x: 790, y: 300, r: 28 },
+  ];
+
   const Renderer = {
     clear() {
       const grad = ctx.createRadialGradient(
@@ -440,6 +476,107 @@
         ctx.fillText(m.glyph, m.x + m.w / 2, m.y + m.h / 2 + 1);
         ctx.restore();
       }
+    },
+
+    drawIonTube() {
+      const tracePath = (pts) => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x, pts[i].y);
+        }
+      };
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // 1. Cast shadow beneath conduit casing
+      ctx.strokeStyle = "rgba(44, 26, 14, 0.28)";
+      ctx.lineWidth = TUBE_HALF_WIDTH * 2 + 18;
+      for (const pts of TUBE_PATHS) {
+        tracePath(pts.map((p) => ({ x: p.x + 4, y: p.y + 5 })));
+        ctx.stroke();
+      }
+
+      // 2. Outer bronze/sandstone boundary walls
+      ctx.strokeStyle = "#5c3d24";
+      ctx.lineWidth = TUBE_HALF_WIDTH * 2 + 14;
+      for (const pts of TUBE_PATHS) {
+        tracePath(pts);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = "#c99f6b";
+      ctx.lineWidth = TUBE_HALF_WIDTH * 2 + 8;
+      for (const pts of TUBE_PATHS) {
+        tracePath(pts);
+        ctx.stroke();
+      }
+
+      // 3. Recessed dark inner channel
+      ctx.strokeStyle = "#16202c";
+      ctx.lineWidth = TUBE_HALF_WIDTH * 2;
+      for (const pts of TUBE_PATHS) {
+        tracePath(pts);
+        ctx.stroke();
+      }
+
+      // 4. Inner boundary guide rails
+      ctx.strokeStyle = "rgba(110, 198, 255, 0.22)";
+      ctx.lineWidth = TUBE_HALF_WIDTH * 2 - 4;
+      for (const pts of TUBE_PATHS) {
+        tracePath(pts);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "#16202c";
+      ctx.lineWidth = TUBE_HALF_WIDTH * 2 - 8;
+      for (const pts of TUBE_PATHS) {
+        tracePath(pts);
+        ctx.stroke();
+      }
+
+      // 5. Animated ionized energy stream along the pathways
+      const streamColor = gameState.polarity > 0 ? "rgba(110, 198, 255, 0.72)" : "rgba(255, 148, 102, 0.72)";
+      ctx.strokeStyle = streamColor;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([16, 20]);
+      ctx.lineDashOffset = -gameState.elapsed * 58 * gameState.polarity;
+      for (const pts of TUBE_PATHS) {
+        tracePath(pts);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // 6. Connected junction nodes
+      for (const j of TUBE_JUNCTIONS) {
+        ctx.fillStyle = "#5c3d24";
+        ctx.beginPath();
+        ctx.arc(j.x, j.y, j.r + 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#c99f6b";
+        ctx.beginPath();
+        ctx.arc(j.x, j.y, j.r + 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#16202c";
+        ctx.beginPath();
+        ctx.arc(j.x, j.y, j.r - 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        const glow = 0.55 + 0.45 * Math.sin(gameState.elapsed * 3.0 + j.x * 0.02);
+        ctx.strokeStyle =
+          gameState.polarity > 0
+            ? `rgba(110, 198, 255, ${(0.35 + glow * 0.45).toFixed(3)})`
+            : `rgba(255, 148, 102, ${(0.35 + glow * 0.45).toFixed(3)})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(j.x, j.y, j.r - 9, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.restore();
     },
 
     drawAmbientField() {
@@ -696,6 +833,7 @@
       this.drawGrid();
       this.drawCourtMarkings();
       this.drawDecorations();
+      this.drawIonTube();
       this.drawAmbientField();
       this.drawStructures();
       this.drawObelisks();
