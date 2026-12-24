@@ -446,6 +446,7 @@
           phase: i * 1.7 + spec.pathIdx * 0.9,
           focused: false,
           focusTime: 0,
+          hitFlash: 0,
           x: 0,
           y: 0,
           vx: 0,
@@ -536,10 +537,16 @@
         const maxOffset = Math.max(2, TUBE_HALF_WIDTH - ion.radius - 2);
         if (ion.offset > maxOffset) {
           ion.offset = maxOffset;
+          if (ion.offsetVel > 8) ion.hitFlash = 0.18;
           ion.offsetVel *= -0.65;
         } else if (ion.offset < -maxOffset) {
           ion.offset = -maxOffset;
+          if (ion.offsetVel < -8) ion.hitFlash = 0.18;
           ion.offsetVel *= -0.65;
+        }
+
+        if (ion.hitFlash > 0) {
+          ion.hitFlash = Math.max(0, ion.hitFlash - dt);
         }
       }
 
@@ -568,6 +575,117 @@
     }
 
     gameState.field.focusedCount = gameState.field.ions.filter((ion) => ion.focused).length;
+
+    if (dt > 0) {
+      resolveIonCollisions();
+    }
+  }
+
+  // --- Collision Detection & Resolution ---
+  function resolveCircleAABB(circle, rect) {
+    const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.h));
+    const dx = circle.x - closestX;
+    const dy = circle.y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq < circle.radius * circle.radius) {
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.0001) {
+        const overlap = circle.radius - dist;
+        circle.x += (dx / dist) * overlap;
+        circle.y += (dy / dist) * overlap;
+      } else {
+        // Inside rectangle fallback: push out along smallest penetration axis
+        const left = Math.abs(circle.x - rect.x);
+        const right = Math.abs(rect.x + rect.w - circle.x);
+        const top = Math.abs(circle.y - rect.y);
+        const bottom = Math.abs(rect.y + rect.h - circle.y);
+        const minPen = Math.min(left, right, top, bottom);
+        if (minPen === left) circle.x = rect.x - circle.radius;
+        else if (minPen === right) circle.x = rect.x + rect.w + circle.radius;
+        else if (minPen === top) circle.y = rect.y - circle.radius;
+        else circle.y = rect.y + rect.h + circle.radius;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function resolveCircleCircle(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    const minDist = a.radius + b.radius;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq > 0.0001 && distSq < minDist * minDist) {
+      const dist = Math.sqrt(distSq);
+      const overlap = minDist - dist;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      a.x += nx * overlap;
+      a.y += ny * overlap;
+      return { nx, ny, overlap };
+    }
+    return null;
+  }
+
+  function resolveEnvironmentCollisions(entity) {
+    for (const m of MONOLITHS) resolveCircleAABB(entity, m);
+    for (const ob of OBELISKS) resolveCircleAABB(entity, ob);
+    for (const s of STRUCTURES) resolveCircleAABB(entity, s);
+    for (const b of BRAZIERS) {
+      resolveCircleCircle(entity, { x: b.x, y: b.y, radius: 12 });
+    }
+  }
+
+  function resolveIonCollisions() {
+    const ions = gameState.field.ions;
+
+    // Ion vs Ion collisions
+    for (let i = 0; i < ions.length; i++) {
+      const a = ions[i];
+      for (let j = i + 1; j < ions.length; j++) {
+        const b = ions[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minDist = a.radius + b.radius + 1;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq > 0.0001 && distSq < minDist * minDist) {
+          const dist = Math.sqrt(distSq);
+          const overlap = (minDist - dist) * 0.5;
+          const nx = dx / dist;
+          const ny = dy / dist;
+
+          a.x -= nx * overlap;
+          a.y -= ny * overlap;
+          b.x += nx * overlap;
+          b.y += ny * overlap;
+
+          // Exchange gentle lateral/along impulse
+          const impulse = a.charge === b.charge ? 26 : -14;
+          a.offsetVel -= ny * impulse;
+          b.offsetVel += ny * impulse;
+          a.alongSpeed -= nx * impulse * 0.6;
+          b.alongSpeed += nx * impulse * 0.6;
+          a.hitFlash = 0.16;
+          b.hitFlash = 0.16;
+        }
+      }
+    }
+
+    // Ion vs environmental solid objects (braziers, obelisks, monoliths)
+    for (const ion of ions) {
+      let collided = false;
+      for (const m of MONOLITHS) if (resolveCircleAABB(ion, m)) collided = true;
+      for (const ob of OBELISKS) if (resolveCircleAABB(ion, ob)) collided = true;
+      for (const s of STRUCTURES) if (resolveCircleAABB(ion, s)) collided = true;
+      if (collided) {
+        ion.offsetVel *= -0.7;
+        ion.hitFlash = 0.2;
+      }
+    }
   }
 
   // --- Ambient Dust Particles ---
@@ -629,6 +747,7 @@
     p.vy = dy * p.speed;
     p.x = Math.max(p.radius, Math.min(gameState.width - p.radius, p.x + p.vx * dt));
     p.y = Math.max(p.radius, Math.min(gameState.height - p.radius, p.y + p.vy * dt));
+    resolveEnvironmentCollisions(p);
   }
 
   // --- Canvas Rendering System ---
@@ -1153,6 +1272,16 @@
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.arc(ion.x, ion.y, ion.radius + 3.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Collision flash ring
+        if (ion.hitFlash > 0) {
+          const flashAlpha = Math.min(1, ion.hitFlash / 0.2);
+          ctx.strokeStyle = `rgba(255, 255, 255, ${(flashAlpha * 0.9).toFixed(3)})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(ion.x, ion.y, ion.radius + 6, 0, Math.PI * 2);
           ctx.stroke();
         }
 
