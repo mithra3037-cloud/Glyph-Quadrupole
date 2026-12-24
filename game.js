@@ -58,6 +58,15 @@
       dragStartX: 0,
       dragStartY: 0,
       dragMoved: false,
+      quadrupole: {
+        phase: 1, // 1: + - + -, -1: - + - +
+        autoCycle: false,
+        cycleInterval: 2.4,
+        cycleTimer: 0,
+        radius: 118,
+        fieldRadius: 155,
+        poles: [],
+      },
     },
 
     dust: [],
@@ -102,6 +111,7 @@
     gameState.field.draggedNodeIdx = -1;
     gameState.field.hoveredNodeIdx = -1;
     gameState.field.glyphs = [];
+    initQuadrupolePoles();
     initIons();
   }
 
@@ -203,6 +213,11 @@
     } else if (event.code === "KeyE" && gameState.mode === "playing" && gameState.field.nodes[1]) {
       gameState.field.nodes[1].charge *= -1;
       gameState.moves += 1;
+    } else if (event.code === "KeyF" && gameState.mode === "playing") {
+      alternateQuadrupolePhase();
+    } else if (event.code === "KeyT" && gameState.mode === "playing") {
+      gameState.field.quadrupole.autoCycle = !gameState.field.quadrupole.autoCycle;
+      gameState.field.quadrupole.cycleTimer = 0;
     }
   }
 
@@ -279,6 +294,43 @@
       }
       gameState.field.draggedNodeIdx = -1;
       canvas.style.cursor = findNodeAt(gameState.input.pointer.x, gameState.input.pointer.y) >= 0 ? "grab" : "default";
+    }
+  }
+
+  // --- Four-Pole Quadrupole Field ---
+  function initQuadrupolePoles() {
+    const q = gameState.field.quadrupole;
+    const cx = BASE_WIDTH / 2;
+    const cy = BASE_HEIGHT / 2;
+    const angles = [-Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4];
+
+    q.phase = 1;
+    q.cycleTimer = 0;
+    q.poles = angles.map((angle, i) => ({
+      id: `P${i + 1}`,
+      x: cx + Math.cos(angle) * q.radius,
+      y: cy + Math.sin(angle) * q.radius,
+      radius: 13,
+      charge: (i % 2 === 0 ? 1 : -1) * q.phase,
+    }));
+  }
+
+  function alternateQuadrupolePhase() {
+    const q = gameState.field.quadrupole;
+    q.phase *= -1;
+    q.cycleTimer = 0;
+    for (let i = 0; i < q.poles.length; i++) {
+      q.poles[i].charge = (i % 2 === 0 ? 1 : -1) * q.phase;
+    }
+    gameState.moves += 1;
+  }
+
+  function updateQuadrupole(dt) {
+    const q = gameState.field.quadrupole;
+    if (!q.autoCycle || gameState.mode !== "playing") return;
+    q.cycleTimer += dt;
+    if (q.cycleTimer >= q.cycleInterval) {
+      alternateQuadrupolePhase();
     }
   }
 
@@ -391,6 +443,13 @@
               radius: n.fieldRadius,
               strength: coulombStrength * 1.35,
             })),
+            ...gameState.field.quadrupole.poles.map((pole) => ({
+              x: pole.x,
+              y: pole.y,
+              charge: pole.charge,
+              radius: gameState.field.quadrupole.fieldRadius,
+              strength: coulombStrength * 0.9,
+            })),
           ];
 
           for (const src of sources) {
@@ -475,6 +534,7 @@
   function updateFixed(dt) {
     gameState.elapsed += dt;
     updateDust(dt);
+    updateQuadrupole(dt);
     updateIons(dt);
 
     if (gameState.mode !== "playing") {
@@ -1051,6 +1111,82 @@
       ctx.restore();
     },
 
+    drawQuadrupoleField() {
+      const q = gameState.field.quadrupole;
+      if (!q.poles.length || (gameState.mode !== "playing" && gameState.mode !== "paused")) return;
+
+      const cx = BASE_WIDTH / 2;
+      const cy = BASE_HEIGHT / 2;
+      const pulse = 0.55 + 0.45 * Math.sin(gameState.elapsed * 3.2);
+
+      ctx.save();
+      // Alternating quadrupole field lines between adjacent opposite poles
+      for (let i = 0; i < q.poles.length; i++) {
+        const p1 = q.poles[i];
+        const p2 = q.poles[(i + 1) % q.poles.length];
+        const mx = (p1.x + p2.x) / 2;
+        const my = (p1.y + p2.y) / 2;
+        // Pull control point slightly inward toward center to evoke hyperbolic quadrupole lines
+        const cpx = mx + (cx - mx) * 0.42;
+        const cpy = my + (cy - my) * 0.42;
+
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.quadraticCurveTo(cpx, cpy, p2.x, p2.y);
+        ctx.strokeStyle =
+          q.phase > 0
+            ? `rgba(110, 198, 255, ${(0.22 + pulse * 0.22).toFixed(3)})`
+            : `rgba(255, 148, 102, ${(0.22 + pulse * 0.22).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 6]);
+        ctx.lineDashOffset = -gameState.elapsed * 34 * q.phase;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Draw the 4 alternating pole emitters
+      for (const pole of q.poles) {
+        const isPos = pole.charge > 0;
+        const rgb = isPos ? "110, 198, 255" : "255, 148, 102";
+
+        const glow = ctx.createRadialGradient(pole.x, pole.y, 2, pole.x, pole.y, pole.radius * 2.2);
+        glow.addColorStop(0, `rgba(${rgb}, 0.55)`);
+        glow.addColorStop(1, `rgba(${rgb}, 0)`);
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(pole.x, pole.y, pole.radius * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#5c3d24";
+        ctx.beginPath();
+        ctx.arc(pole.x, pole.y, pole.radius + 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#e0bd82";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = isPos ? "#6ea8fe" : "#ff8a65";
+        ctx.beginPath();
+        ctx.arc(pole.x, pole.y, pole.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#0b0e14";
+        ctx.font = "700 15px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(isPos ? "+" : "−", pole.x, pole.y + 0.5);
+      }
+
+      // Small field-phase indicator below center
+      ctx.fillStyle = "rgba(42, 26, 14, 0.78)";
+      ctx.font = "600 11px ui-monospace, SFMono-Regular, Consolas, monospace";
+      ctx.textAlign = "center";
+      const phaseLabel = q.phase > 0 ? "+−+−" : "−+−+";
+      const cycleLabel = q.autoCycle ? `AUTO ${(q.cycleInterval - q.cycleTimer).toFixed(1)}s` : "MANUAL";
+      ctx.fillText(`QUAD [${phaseLabel}] ${cycleLabel}`, cx, cy + q.radius + 26);
+      ctx.restore();
+    },
+
     drawQuadrupoleNodes() {
       if (gameState.mode !== "playing" && gameState.mode !== "paused") return;
       const nodes = gameState.field.nodes;
@@ -1171,7 +1307,7 @@
         ctx.fillStyle = "rgba(42, 26, 14, 0.72)";
         ctx.font = "500 13px system-ui, -apple-system, sans-serif";
         ctx.fillText(
-          "WASD move  •  Drag nodes A/B  •  Click or Q/E flip node  •  Space flip all  •  P pause",
+          "Drag A/B  •  Q/E flip node  •  F alternate 4-pole  •  T auto-cycle  •  Space flip all",
           cx,
           gameState.height - 20
         );
@@ -1214,6 +1350,7 @@
       this.drawObelisks();
       this.drawMonoliths();
       this.drawDust();
+      this.drawQuadrupoleField();
       this.drawQuadrupoleNodes();
       this.drawPlayer();
       this.drawOverlayText();
