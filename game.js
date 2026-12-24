@@ -27,7 +27,7 @@
     {
       id: 1,
       name: "Calibration",
-      difficulty: "Easy",
+      difficulty: "Intro",
       accent: "#6ea8fe",
       targetScore: 100,
       ionSpeedScale: 0.85,
@@ -40,7 +40,7 @@
     {
       id: 2,
       name: "High-Pressure Finale",
-      difficulty: "Hard",
+      difficulty: "Finale",
       accent: "#ff7b54",
       targetScore: 220,
       ionSpeedScale: 1.25,
@@ -53,32 +53,6 @@
       obeliskEtching: true,
       atmosphere: "high-pressure",
       objective: "Use obelisk etching pulses (click or 1/2) to focus ions against desert gales!",
-    },
-    {
-      id: 3,
-      name: "Harmonic Grid",
-      difficulty: "Medium",
-      accent: "#a688ff",
-      targetScore: 350,
-      ionSpeedScale: 1.15,
-      focusThreshold: 6.5,
-      scoreRate: 2.5,
-      autoCycle: true,
-      windStrength: 0.7,
-      objective: "Hold focus through the alternating 4-pole field.",
-    },
-    {
-      id: 4,
-      name: "Resonance Core",
-      difficulty: "Hard",
-      accent: "#ff9b6a",
-      targetScore: 500,
-      ionSpeedScale: 1.3,
-      focusThreshold: 5.5,
-      scoreRate: 2.4,
-      autoCycle: true,
-      windStrength: 1.0,
-      objective: "Master high-speed ion alignment to stabilize the core.",
     },
   ];
 
@@ -213,7 +187,8 @@
 
       const num = document.createElement("span");
       num.className = "level-card__num";
-      num.textContent = `Level ${level.id}`;
+      const cleared = gameState.completedLevels.has(level.id);
+      num.textContent = cleared ? `Level ${level.id}  ✓ Cleared` : `Level ${level.id}`;
 
       const name = document.createElement("span");
       name.className = "level-card__name";
@@ -1974,14 +1949,15 @@
         ctx.fillText("Press R to Retry  •  Esc for Menu", cx, cy + 44);
         ctx.restore();
       } else if (gameState.mode === "victory") {
+        const isFinalLevel = level.id >= LEVELS.length;
         ctx.save();
-        ctx.fillStyle = "rgba(24, 16, 10, 0.68)";
+        ctx.fillStyle = "rgba(24, 16, 10, 0.72)";
         ctx.fillRect(0, 0, gameState.width, gameState.height);
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillStyle = "#ffe28a";
         ctx.font = "700 36px system-ui, -apple-system, sans-serif";
-        ctx.fillText("Sector Stabilized!", cx, cy - 36);
+        ctx.fillText(isFinalLevel ? "Campaign Complete!" : "Sector Stabilized!", cx, cy - 36);
         ctx.fillStyle = "#f8ecd9";
         ctx.font = "600 16px system-ui, -apple-system, sans-serif";
         ctx.fillText(
@@ -1991,7 +1967,13 @@
         );
         ctx.fillStyle = "#d8b382";
         ctx.font = "500 14px system-ui, -apple-system, sans-serif";
-        ctx.fillText("Press Enter for Next Level  •  R to Replay  •  Esc for Menu", cx, cy + 44);
+        ctx.fillText(
+          isFinalLevel
+            ? "Press Enter to Restart Campaign  •  R to Replay  •  Esc for Menu"
+            : "Press Enter for Level 2: High-Pressure Finale  •  R to Replay  •  Esc for Menu",
+          cx,
+          cy + 44
+        );
         ctx.restore();
       }
 
