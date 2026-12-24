@@ -135,6 +135,7 @@
       obeliskCooldown: [0, 0],
       obeliskCharge: [1, -1],
       obeliskPulse: [0, 0],
+      winds: [],
     },
 
     dust: [],
@@ -263,6 +264,7 @@
     gameState.field.scoreRate = level.scoreRate || 2.5;
     gameState.field.windStrength = level.windStrength || 0;
     gameState.field.timeLimit = level.timeLimit || 0;
+    initWindHazards();
     for (const ion of gameState.field.ions) {
       ion.baseSpeed *= level.ionSpeedScale || 1;
       ion.alongSpeed = ion.baseSpeed * gameState.polarity;
@@ -657,7 +659,16 @@
         const wind = gameState.field.windStrength || 0;
         if (wind > 0 && gameState.mode === "playing") {
           const gust = Math.sin(gameState.elapsed * 1.45 + ion.phase * 0.7) * 0.65 + 0.35;
-          lateralForce += gust * wind * 28;
+          lateralForce += gust * wind * 20;
+
+          // Moving eroding wind hazard bands
+          for (const w of gameState.field.winds) {
+            const distX = Math.abs(ion.x - w.x);
+            if (distX < w.width * 0.5) {
+              const falloff = 1 - distX / (w.width * 0.5);
+              lateralForce += w.dir * w.strength * (0.45 + falloff * 0.85);
+            }
+          }
         }
 
         // 3. Quadrupole interaction (player + two linked control nodes)
@@ -868,6 +879,34 @@
     }
   }
 
+  // --- Moving Eroding Desert Wind Hazards ---
+  function initWindHazards() {
+    const strength = gameState.field.windStrength || 0;
+    gameState.field.winds = [];
+    if (strength <= 0) return;
+
+    const count = strength >= 0.9 ? 3 : 2;
+    for (let i = 0; i < count; i++) {
+      gameState.field.winds.push({
+        x: (BASE_WIDTH / count) * i + 120,
+        width: 82 + (i % 2) * 18,
+        speed: 68 + i * 16,
+        dir: i % 2 === 0 ? 1 : -1, // lateral push direction
+        strength: 52 * strength,
+        phase: i * 1.9,
+      });
+    }
+  }
+
+  function updateWindHazards(dt) {
+    for (const w of gameState.field.winds) {
+      w.x += w.speed * dt;
+      if (w.x > BASE_WIDTH + w.width) {
+        w.x = -w.width;
+      }
+    }
+  }
+
   // --- Ambient Dust Particles ---
   function initDust() {
     gameState.dust = [];
@@ -898,6 +937,7 @@
   function updateFixed(dt) {
     gameState.elapsed += dt;
     updateDust(dt);
+    updateWindHazards(dt);
     updateQuadrupole(dt);
     updateIons(dt);
 
@@ -1546,6 +1586,35 @@
       ctx.restore();
     },
 
+    drawWindHazards() {
+      const winds = gameState.field.winds;
+      if (!winds.length || gameState.mode === "menu") return;
+
+      ctx.save();
+      for (const w of winds) {
+        const left = w.x - w.width * 0.5;
+        const grad = ctx.createLinearGradient(left, 0, left + w.width, 0);
+        grad.addColorStop(0, "rgba(232, 168, 92, 0)");
+        grad.addColorStop(0.5, "rgba(232, 168, 92, 0.24)");
+        grad.addColorStop(1, "rgba(232, 168, 92, 0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(left, 0, w.width, gameState.height);
+
+        // Animated eroding wind streak lines
+        ctx.strokeStyle = "rgba(255, 224, 166, 0.38)";
+        ctx.lineWidth = 1.6;
+        for (let s = 0; s < 7; s++) {
+          const sy = ((s * 92 + gameState.elapsed * 90 * w.dir + w.phase * 40) % (gameState.height + 60) + (gameState.height + 60)) % (gameState.height + 60) - 30;
+          const sx = left + 12 + ((s * 29) % Math.max(18, w.width - 24));
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + 10, sy + 28 * w.dir);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    },
+
     drawDust() {
       ctx.save();
       for (const mote of gameState.dust) {
@@ -1857,6 +1926,7 @@
       this.drawObelisks();
       this.drawMonoliths();
       this.drawDust();
+      this.drawWindHazards();
       if (getSelectedLevel().atmosphere === "high-pressure" && gameState.mode !== "menu") {
         const vig = ctx.createRadialGradient(
           gameState.width / 2,
