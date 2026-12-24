@@ -39,16 +39,19 @@
     },
     {
       id: 2,
-      name: "Dipole Drift",
-      difficulty: "Easy",
-      accent: "#5cd6c8",
-      targetScore: 200,
-      ionSpeedScale: 1.0,
-      focusThreshold: 7.0,
-      scoreRate: 2.6,
-      autoCycle: false,
-      windStrength: 0.35,
-      objective: "Balance Nodes A & B across both bypass loops.",
+      name: "High-Pressure Finale",
+      difficulty: "Hard",
+      accent: "#ff7b54",
+      targetScore: 220,
+      ionSpeedScale: 1.25,
+      focusThreshold: 6.0,
+      scoreRate: 2.8,
+      autoCycle: true,
+      cycleInterval: 1.8,
+      windStrength: 0.95,
+      timeLimit: 75,
+      atmosphere: "high-pressure",
+      objective: "Stabilize the surging core through desert gales before pressure peaks!",
     },
     {
       id: 3,
@@ -251,9 +254,11 @@
     const level = getSelectedLevel();
     resetLevelState();
     gameState.field.quadrupole.autoCycle = Boolean(level.autoCycle);
+    gameState.field.quadrupole.cycleInterval = level.cycleInterval || 2.4;
     gameState.field.focusThreshold = level.focusThreshold || 6.5;
     gameState.field.scoreRate = level.scoreRate || 2.5;
     gameState.field.windStrength = level.windStrength || 0;
+    gameState.field.timeLimit = level.timeLimit || 0;
     for (const ion of gameState.field.ions) {
       ion.baseSpeed *= level.ionSpeedScale || 1;
       ion.alongSpeed = ion.baseSpeed * gameState.polarity;
@@ -320,13 +325,13 @@
       return;
     }
 
-    if (event.code === "Escape" && (gameState.mode === "playing" || gameState.mode === "paused" || gameState.mode === "victory")) {
+    if (event.code === "Escape" && (gameState.mode === "playing" || gameState.mode === "paused" || gameState.mode === "victory" || gameState.mode === "gameover")) {
       showMenu();
     } else if (event.code === "Enter" && gameState.mode === "victory") {
       advanceToNextLevel();
     } else if (event.code === "KeyP" && (gameState.mode === "playing" || gameState.mode === "paused")) {
       togglePause();
-    } else if (event.code === "KeyR" && (gameState.mode === "playing" || gameState.mode === "paused" || gameState.mode === "victory")) {
+    } else if (event.code === "KeyR" && (gameState.mode === "playing" || gameState.mode === "paused" || gameState.mode === "victory" || gameState.mode === "gameover")) {
       startGame();
     } else if (event.code === "Space" && gameState.mode === "playing") {
       gameState.polarity *= -1;
@@ -856,6 +861,14 @@
       gameState.mode = "victory";
       gameState.completedLevels.add(level.id);
       showFeedback(`Sector ${level.id} Stabilized!`, "#ffe28a", 3.0);
+      return;
+    }
+
+    // Time-limit check for high-pressure levels
+    if (gameState.field.timeLimit > 0 && gameState.levelTime >= gameState.field.timeLimit) {
+      gameState.levelTime = gameState.field.timeLimit;
+      gameState.mode = "gameover";
+      showFeedback("Pressure Limit Exceeded!", "#ff7b54", 3.0);
       return;
     }
 
@@ -1671,6 +1684,26 @@
         ctx.font = "400 15px system-ui, -apple-system, sans-serif";
         ctx.fillText("Press P to resume or Esc for menu", cx, cy + 24);
         ctx.restore();
+      } else if (gameState.mode === "gameover") {
+        ctx.save();
+        ctx.fillStyle = "rgba(38, 12, 8, 0.72)";
+        ctx.fillRect(0, 0, gameState.width, gameState.height);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#ff8a65";
+        ctx.font = "700 36px system-ui, -apple-system, sans-serif";
+        ctx.fillText("Pressure Overload", cx, cy - 34);
+        ctx.fillStyle = "#f8ecd9";
+        ctx.font = "600 16px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          `Score ${Math.floor(gameState.score)} / ${level.targetScore}  •  Moves ${gameState.moves}`,
+          cx,
+          cy + 8
+        );
+        ctx.fillStyle = "#d8b382";
+        ctx.font = "500 14px system-ui, -apple-system, sans-serif";
+        ctx.fillText("Press R to Retry  •  Esc for Menu", cx, cy + 44);
+        ctx.restore();
       } else if (gameState.mode === "victory") {
         ctx.save();
         ctx.fillStyle = "rgba(24, 16, 10, 0.68)";
@@ -1727,6 +1760,21 @@
       this.drawObelisks();
       this.drawMonoliths();
       this.drawDust();
+      if (getSelectedLevel().atmosphere === "high-pressure" && gameState.mode !== "menu") {
+        const vig = ctx.createRadialGradient(
+          gameState.width / 2,
+          gameState.height / 2,
+          gameState.width * 0.25,
+          gameState.width / 2,
+          gameState.height / 2,
+          gameState.width * 0.62
+        );
+        const pulse = 0.2 + 0.08 * Math.sin(gameState.elapsed * 3.0);
+        vig.addColorStop(0, "rgba(255, 110, 60, 0)");
+        vig.addColorStop(1, `rgba(120, 28, 12, ${pulse.toFixed(3)})`);
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, gameState.width, gameState.height);
+      }
       this.drawQuadrupoleField();
       this.drawQuadrupoleNodes();
       this.drawPlayer();
