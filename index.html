@@ -8,7 +8,30 @@
 </head>
 <body>
   <main class="game-container">
-    <canvas id="gameCanvas" aria-label="Glyph-Quadrupole game canvas"></canvas>
+    <div class="game-stage" id="gameStage">
+      <canvas id="gameCanvas" aria-label="Glyph-Quadrupole game canvas"></canvas>
+
+      <section class="menu-overlay" id="menuOverlay" aria-label="Main Menu">
+        <div class="menu-panel">
+          <p class="menu-eyebrow">2D Canvas Puzzle-Action</p>
+          <h1 class="menu-title">Glyph-Quadrupole</h1>
+          <p class="menu-subtitle">Select a sector to initialize the field.</p>
+
+          <div class="level-select" id="levelSelect" role="radiogroup" aria-label="Level selection">
+            <!-- Populated by game.js -->
+          </div>
+
+          <div class="menu-actions">
+            <button type="button" class="btn btn-primary" id="startBtn">Start Game</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="hud-overlay hidden" id="hudOverlay">
+        <span class="hud-badge" id="hudLevelLabel">Level 1</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="menuBtn">Menu</button>
+      </div>
+    </div>
   </main>
   <script src="game.js"></script>
 </body>
