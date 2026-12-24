@@ -53,6 +53,11 @@
       glyphs: [],
       ions: [],
       strength: 1.0,
+      draggedNodeIdx: -1,
+      hoveredNodeIdx: -1,
+      dragStartX: 0,
+      dragStartY: 0,
+      dragMoved: false,
     },
 
     dust: [],
@@ -90,8 +95,14 @@
     gameState.player.vy = 0;
     gameState.player.charge = 1;
 
-    gameState.field.nodes = [];
+    gameState.field.nodes = [
+      { id: "A", x: BASE_WIDTH * 0.36, y: 245, radius: 18, fieldRadius: 145, charge: 1 },
+      { id: "B", x: BASE_WIDTH * 0.64, y: 355, radius: 18, fieldRadius: 145, charge: -1 },
+    ];
+    gameState.field.draggedNodeIdx = -1;
+    gameState.field.hoveredNodeIdx = -1;
     gameState.field.glyphs = [];
+    initIons();
   }
 
   // --- Menu & UI ---
@@ -182,6 +193,15 @@
     } else if (event.code === "Space" && gameState.mode === "playing") {
       gameState.polarity *= -1;
       gameState.player.charge = gameState.polarity;
+      for (const node of gameState.field.nodes) {
+        node.charge *= -1;
+      }
+      gameState.moves += 1;
+    } else if (event.code === "KeyQ" && gameState.mode === "playing" && gameState.field.nodes[0]) {
+      gameState.field.nodes[0].charge *= -1;
+      gameState.moves += 1;
+    } else if (event.code === "KeyE" && gameState.mode === "playing" && gameState.field.nodes[1]) {
+      gameState.field.nodes[1].charge *= -1;
       gameState.moves += 1;
     }
   }
@@ -190,22 +210,76 @@
     gameState.input.keys.delete(event.code);
   }
 
+  function findNodeAt(x, y) {
+    const nodes = gameState.field.nodes;
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const n = nodes[i];
+      if (Math.hypot(x - n.x, y - n.y) <= n.radius + 8) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   function updatePointerPosition(event) {
     const rect = canvas.getBoundingClientRect();
     const scaleX = BASE_WIDTH / rect.width;
     const scaleY = BASE_HEIGHT / rect.height;
-    gameState.input.pointer.x = (event.clientX - rect.left) * scaleX;
-    gameState.input.pointer.y = (event.clientY - rect.top) * scaleY;
+    const px = (event.clientX - rect.left) * scaleX;
+    const py = (event.clientY - rect.top) * scaleY;
+    gameState.input.pointer.x = px;
+    gameState.input.pointer.y = py;
+
+    if (gameState.mode === "playing") {
+      const dIdx = gameState.field.draggedNodeIdx;
+      if (dIdx >= 0 && gameState.field.nodes[dIdx]) {
+        const node = gameState.field.nodes[dIdx];
+        if (Math.hypot(px - gameState.field.dragStartX, py - gameState.field.dragStartY) > 5) {
+          gameState.field.dragMoved = true;
+        }
+        node.x = Math.max(76, Math.min(BASE_WIDTH - 76, px));
+        node.y = Math.max(76, Math.min(BASE_HEIGHT - 76, py));
+        canvas.style.cursor = "grabbing";
+      } else {
+        const hIdx = findNodeAt(px, py);
+        gameState.field.hoveredNodeIdx = hIdx;
+        canvas.style.cursor = hIdx >= 0 ? "grab" : "default";
+      }
+    } else {
+      canvas.style.cursor = "default";
+    }
   }
 
   function handlePointerDown(event) {
     updatePointerPosition(event);
     gameState.input.pointer.isDown = true;
+
+    if (gameState.mode === "playing") {
+      const idx = findNodeAt(gameState.input.pointer.x, gameState.input.pointer.y);
+      if (idx >= 0) {
+        gameState.field.draggedNodeIdx = idx;
+        gameState.field.dragStartX = gameState.input.pointer.x;
+        gameState.field.dragStartY = gameState.input.pointer.y;
+        gameState.field.dragMoved = false;
+        canvas.style.cursor = "grabbing";
+      }
+    }
   }
 
   function handlePointerUp(event) {
     updatePointerPosition(event);
     gameState.input.pointer.isDown = false;
+
+    const dIdx = gameState.field.draggedNodeIdx;
+    if (dIdx >= 0 && gameState.field.nodes[dIdx]) {
+      // Short click without dragging flips that node's charge
+      if (!gameState.field.dragMoved) {
+        gameState.field.nodes[dIdx].charge *= -1;
+        gameState.moves += 1;
+      }
+      gameState.field.draggedNodeIdx = -1;
+      canvas.style.cursor = findNodeAt(gameState.input.pointer.x, gameState.input.pointer.y) >= 0 ? "grab" : "default";
+    }
   }
 
   // --- Drifting Ion Sprites ---
@@ -302,26 +376,40 @@
         const thermalTarget = Math.sin(gameState.elapsed * 2.8 + ion.phase) * 3.5;
         let lateralForce = (thermalTarget - ion.offset) * springK - ion.offsetVel * lateralDamping;
 
-        // 3. Player quadrupole Coulomb interaction (repel like charges, attract opposite)
+        // 3. Quadrupole interaction (player + two linked control nodes)
         if (gameState.mode === "playing") {
           const sampleNow = samplePath(metric, ion.distance);
           const tx = -sampleNow.ny; // unit tangent along path
           const ty = sampleNow.nx;
-          const dx = ion.x - p.x;
-          const dy = ion.y - p.y;
-          const distSq = dx * dx + dy * dy;
 
-          if (distSq > 64 && distSq < interactionRadius * interactionRadius) {
-            const dist = Math.sqrt(distSq);
-            const forceMag = Math.min(
-              (coulombStrength * ion.charge * p.charge) / (distSq + 220),
-              260
-            );
-            const fx = (dx / dist) * forceMag;
-            const fy = (dy / dist) * forceMag;
+          const sources = [
+            { x: p.x, y: p.y, charge: p.charge, radius: interactionRadius, strength: coulombStrength },
+            ...gameState.field.nodes.map((n) => ({
+              x: n.x,
+              y: n.y,
+              charge: n.charge,
+              radius: n.fieldRadius,
+              strength: coulombStrength * 1.35,
+            })),
+          ];
 
-            alongForce += fx * tx + fy * ty;
-            lateralForce += fx * sampleNow.nx + fy * sampleNow.ny;
+          for (const src of sources) {
+            const dx = ion.x - src.x;
+            const dy = ion.y - src.y;
+            const distSq = dx * dx + dy * dy;
+
+            if (distSq > 64 && distSq < src.radius * src.radius) {
+              const dist = Math.sqrt(distSq);
+              const forceMag = Math.min(
+                (src.strength * ion.charge * src.charge) / (distSq + 220),
+                280
+              );
+              const fx = (dx / dist) * forceMag;
+              const fy = (dy / dist) * forceMag;
+
+              alongForce += fx * tx + fy * ty;
+              lateralForce += fx * sampleNow.nx + fy * sampleNow.ny;
+            }
           }
         }
 
@@ -963,6 +1051,88 @@
       ctx.restore();
     },
 
+    drawQuadrupoleNodes() {
+      if (gameState.mode !== "playing" && gameState.mode !== "paused") return;
+      const nodes = gameState.field.nodes;
+      if (nodes.length < 2) return;
+
+      ctx.save();
+      const [a, b] = nodes;
+      const isOpposite = a.charge !== b.charge;
+
+      // Connecting harmonic bond line between the two nodes
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = isOpposite ? "rgba(255, 224, 150, 0.45)" : "rgba(180, 140, 255, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 7]);
+      ctx.lineDashOffset = -gameState.elapsed * 26;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        const isPos = n.charge > 0;
+        const rgb = isPos ? "110, 198, 255" : "255, 148, 102";
+        const isActive = i === gameState.field.draggedNodeIdx || i === gameState.field.hoveredNodeIdx;
+
+        // Subtle field influence boundary
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.fieldRadius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${rgb}, ${isActive ? "0.34" : "0.14"})`;
+        ctx.lineWidth = isActive ? 1.8 : 1.2;
+        ctx.setLineDash([6, 8]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Soft radial glow
+        const halo = ctx.createRadialGradient(n.x, n.y, 4, n.x, n.y, n.radius * 2.5);
+        halo.addColorStop(0, `rgba(${rgb}, 0.48)`);
+        halo.addColorStop(1, `rgba(${rgb}, 0)`);
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer carved bronze collar
+        ctx.fillStyle = "#5c3d24";
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius + 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = isActive ? "#ffe6a8" : "#c99f6b";
+        ctx.lineWidth = isActive ? 2.5 : 1.8;
+        ctx.stroke();
+
+        // Inner charged orb
+        ctx.fillStyle = isPos ? "#6ea8fe" : "#ff8a65";
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Charge symbol
+        ctx.fillStyle = "#0b0e14";
+        ctx.font = "700 20px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(isPos ? "+" : "−", n.x, n.y + 0.5);
+
+        // Node label badge (A / B)
+        ctx.fillStyle = "#2a1a0e";
+        ctx.beginPath();
+        ctx.arc(n.x + n.radius - 2, n.y - n.radius + 2, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#e8c88d";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffecc4";
+        ctx.font = "700 10px system-ui, sans-serif";
+        ctx.fillText(n.id, n.x + n.radius - 2, n.y - n.radius + 2.5);
+      }
+      ctx.restore();
+    },
+
     drawPlayer() {
       if (gameState.mode !== "playing" && gameState.mode !== "paused") return;
 
@@ -1001,7 +1171,7 @@
         ctx.fillStyle = "rgba(42, 26, 14, 0.72)";
         ctx.font = "500 13px system-ui, -apple-system, sans-serif";
         ctx.fillText(
-          "WASD / Arrows to move  •  Space to flip polarity  •  P to pause  •  Esc for menu",
+          "WASD move  •  Drag nodes A/B  •  Click or Q/E flip node  •  Space flip all  •  P pause",
           cx,
           gameState.height - 20
         );
@@ -1044,6 +1214,7 @@
       this.drawObelisks();
       this.drawMonoliths();
       this.drawDust();
+      this.drawQuadrupoleNodes();
       this.drawPlayer();
       this.drawOverlayText();
     },
