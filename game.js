@@ -274,6 +274,43 @@
     { x: BASE_WIDTH - 110, y: BASE_HEIGHT - 110, w: 68, h: 68, glyph: "◈" },
   ];
 
+  const OBELISKS = [
+    { x: 34, y: BASE_HEIGHT / 2 - 22, w: 28, h: 44 },
+    { x: BASE_WIDTH - 62, y: BASE_HEIGHT / 2 - 22, w: 28, h: 44 },
+  ];
+
+  const STRUCTURES = [
+    // Carved low sandstone wall segments framing top and bottom edges
+    { x: 170, y: 20, w: 150, h: 22 },
+    { x: BASE_WIDTH - 320, y: 20, w: 150, h: 22 },
+    { x: 170, y: BASE_HEIGHT - 42, w: 150, h: 22 },
+    { x: BASE_WIDTH - 320, y: BASE_HEIGHT - 42, w: 150, h: 22 },
+  ];
+
+  const BRAZIERS = [
+    { x: BASE_WIDTH / 2 - 190, y: 76 },
+    { x: BASE_WIDTH / 2 + 190, y: 76 },
+    { x: BASE_WIDTH / 2 - 190, y: BASE_HEIGHT - 76 },
+    { x: BASE_WIDTH / 2 + 190, y: BASE_HEIGHT - 76 },
+  ];
+
+  const RUBBLE = [
+    { x: 132, y: 122, r: 7 },
+    { x: 146, y: 112, r: 4.5 },
+    { x: BASE_WIDTH - 134, y: 124, r: 6 },
+    { x: BASE_WIDTH - 150, y: 136, r: 4 },
+    { x: 136, y: BASE_HEIGHT - 122, r: 6.5 },
+    { x: BASE_WIDTH - 138, y: BASE_HEIGHT - 120, r: 7.5 },
+    { x: BASE_WIDTH - 124, y: BASE_HEIGHT - 136, r: 4.5 },
+  ];
+
+  const SAND_DRIFTS = [
+    { x: 145, y: 60, rx: 56, ry: 18, rot: -0.15 },
+    { x: BASE_WIDTH - 145, y: 58, rx: 52, ry: 16, rot: 0.14 },
+    { x: 155, y: BASE_HEIGHT - 56, rx: 60, ry: 18, rot: 0.12 },
+    { x: BASE_WIDTH - 155, y: BASE_HEIGHT - 58, rx: 58, ry: 16, rot: -0.14 },
+  ];
+
   const Renderer = {
     clear() {
       const grad = ctx.createRadialGradient(
@@ -423,6 +460,157 @@
       }
     },
 
+    drawStructures() {
+      ctx.save();
+      for (const s of STRUCTURES) {
+        // Cast shadow
+        ctx.fillStyle = "rgba(44, 26, 14, 0.28)";
+        ctx.fillRect(s.x + 10, s.y + 10, s.w, s.h);
+
+        // Sandstone wall body
+        const grad = ctx.createLinearGradient(s.x, s.y, s.x, s.y + s.h);
+        grad.addColorStop(0, "#d9b78a");
+        grad.addColorStop(1, "#7c5433");
+        ctx.fillStyle = grad;
+        ctx.fillRect(s.x, s.y, s.w, s.h);
+
+        // Carved block seams
+        ctx.strokeStyle = "rgba(74, 46, 24, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(s.x, s.y, s.w, s.h);
+        for (let bx = s.x + 30; bx < s.x + s.w; bx += 30) {
+          ctx.beginPath();
+          ctx.moveTo(bx, s.y);
+          ctx.lineTo(bx, s.y + s.h);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    },
+
+    drawObelisks() {
+      const pulse = 0.5 + 0.5 * Math.sin(gameState.elapsed * 2.4 + 1);
+      ctx.save();
+      for (const ob of OBELISKS) {
+        const cx = ob.x + ob.w / 2;
+        const cy = ob.y + ob.h / 2;
+
+        // Long diagonal desert shadow
+        ctx.fillStyle = "rgba(44, 26, 14, 0.3)";
+        ctx.beginPath();
+        ctx.moveTo(ob.x + ob.w, ob.y);
+        ctx.lineTo(ob.x + ob.w + 38, ob.y + 26);
+        ctx.lineTo(ob.x + ob.w + 38, ob.y + ob.h + 26);
+        ctx.lineTo(ob.x + 26, ob.y + ob.h + 26);
+        ctx.lineTo(ob.x, ob.y + ob.h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Obelisk base plinth
+        ctx.fillStyle = "#8a603b";
+        ctx.fillRect(ob.x, ob.y, ob.w, ob.h);
+        ctx.strokeStyle = "rgba(74, 46, 24, 0.65)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(ob.x, ob.y, ob.w, ob.h);
+
+        // Tapered shaft top view (pyramidion cap)
+        const inset = 5;
+        const topGrad = ctx.createLinearGradient(ob.x, ob.y, ob.x + ob.w, ob.y + ob.h);
+        topGrad.addColorStop(0, "#f1cf95");
+        topGrad.addColorStop(0.5, "#c79a58");
+        topGrad.addColorStop(1, "#6f4a28");
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(ob.x + inset, ob.y + inset, ob.w - inset * 2, ob.h - inset * 2);
+
+        // Facet lines meeting at the golden apex
+        ctx.strokeStyle = "rgba(255, 240, 200, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(ob.x + inset, ob.y + inset);
+        ctx.lineTo(cx, cy);
+        ctx.moveTo(ob.x + ob.w - inset, ob.y + inset);
+        ctx.lineTo(cx, cy);
+        ctx.moveTo(ob.x + inset, ob.y + ob.h - inset);
+        ctx.lineTo(cx, cy);
+        ctx.moveTo(ob.x + ob.w - inset, ob.y + ob.h - inset);
+        ctx.lineTo(cx, cy);
+        ctx.stroke();
+
+        // Glowing apex tip
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 224, 130, ${(0.65 + pulse * 0.35).toFixed(3)})`;
+        ctx.fill();
+      }
+      ctx.restore();
+    },
+
+    drawDecorations() {
+      ctx.save();
+      // Soft wind-blown sand drifts
+      for (const d of SAND_DRIFTS) {
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.rot);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, d.rx, d.ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(244, 214, 162, 0.28)";
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Weathered sandstone rubble
+      for (const rock of RUBBLE) {
+        ctx.fillStyle = "rgba(44, 26, 14, 0.25)";
+        ctx.beginPath();
+        ctx.arc(rock.x + 2.5, rock.y + 2.5, rock.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#b5895b";
+        ctx.beginPath();
+        ctx.arc(rock.x, rock.y, rock.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(255, 232, 190, 0.35)";
+        ctx.beginPath();
+        ctx.arc(rock.x - rock.r * 0.25, rock.y - rock.r * 0.25, rock.r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Glowing sandstone braziers
+      const flicker = 0.78 + 0.22 * Math.sin(gameState.elapsed * 9.5);
+      for (let i = 0; i < BRAZIERS.length; i++) {
+        const b = BRAZIERS[i];
+        // Shadow
+        ctx.fillStyle = "rgba(44, 26, 14, 0.28)";
+        ctx.beginPath();
+        ctx.arc(b.x + 4, b.y + 4, 11, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Stone basin
+        ctx.fillStyle = "#6c4829";
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#c99f6b";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Flame glow
+        const localFlicker = 0.8 + 0.2 * Math.sin(gameState.elapsed * 8 + i * 2.1);
+        const r = 6 * localFlicker;
+        const flameGrad = ctx.createRadialGradient(b.x, b.y, 1, b.x, b.y, r * 2.4);
+        flameGrad.addColorStop(0, "rgba(255, 238, 160, 0.95)");
+        flameGrad.addColorStop(0.45, `rgba(255, 146, 56, ${(0.55 * flicker).toFixed(3)})`);
+        flameGrad.addColorStop(1, "rgba(255, 120, 30, 0)");
+        ctx.fillStyle = flameGrad;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, r * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    },
+
     drawDust() {
       ctx.save();
       for (const mote of gameState.dust) {
@@ -507,7 +695,10 @@
       this.clear();
       this.drawGrid();
       this.drawCourtMarkings();
+      this.drawDecorations();
       this.drawAmbientField();
+      this.drawStructures();
+      this.drawObelisks();
       this.drawMonoliths();
       this.drawDust();
       this.drawPlayer();
