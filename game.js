@@ -260,12 +260,18 @@
         gameState.field.ions.push({
           pathIdx: spec.pathIdx,
           distance: (total / spec.count) * i,
-          speed: spec.speed + (i % 3) * 10,
+          baseSpeed: spec.speed + (i % 3) * 10,
+          alongSpeed: (spec.speed + (i % 3) * 10) * gameState.polarity,
+          offset: ((i % 3) - 1) * 4,
+          offsetVel: 0,
+          mass: 0.9 + (i % 2) * 0.25,
           charge,
           radius: 7 + (i % 2) * 1.5,
           phase: i * 1.7 + spec.pathIdx * 0.9,
           x: 0,
           y: 0,
+          vx: 0,
+          vy: 0,
           trail: [],
         });
       }
@@ -274,15 +280,77 @@
   }
 
   function updateIons(dt) {
+    const p = gameState.player;
+    const interactionRadius = 150;
+    const coulombStrength = 42000;
+    const springK = 14;
+    const lateralDamping = 4.2;
+    const alongDrag = 2.6;
+
     for (const ion of gameState.field.ions) {
       const metric = TUBE_METRICS[ion.pathIdx];
-      ion.distance += ion.speed * gameState.polarity * dt;
-      const sample = samplePath(metric, ion.distance);
-      const wobble = Math.sin(gameState.elapsed * 3.4 + ion.phase) * 5.5;
-      ion.x = sample.x + sample.nx * wobble;
-      ion.y = sample.y + sample.ny * wobble;
+      const prevX = ion.x;
+      const prevY = ion.y;
 
       if (dt > 0) {
+        // 1. Background flow drift along the conduit
+        const targetSpeed = ion.baseSpeed * gameState.polarity;
+        const flowAccel = (targetSpeed - ion.alongSpeed) * alongDrag;
+        let alongForce = flowAccel * ion.mass;
+
+        // 2. Focusing spring toward tube centerline + gentle thermal oscillation
+        const thermalTarget = Math.sin(gameState.elapsed * 2.8 + ion.phase) * 3.5;
+        let lateralForce = (thermalTarget - ion.offset) * springK - ion.offsetVel * lateralDamping;
+
+        // 3. Player quadrupole Coulomb interaction (repel like charges, attract opposite)
+        if (gameState.mode === "playing") {
+          const sampleNow = samplePath(metric, ion.distance);
+          const tx = -sampleNow.ny; // unit tangent along path
+          const ty = sampleNow.nx;
+          const dx = ion.x - p.x;
+          const dy = ion.y - p.y;
+          const distSq = dx * dx + dy * dy;
+
+          if (distSq > 64 && distSq < interactionRadius * interactionRadius) {
+            const dist = Math.sqrt(distSq);
+            const forceMag = Math.min(
+              (coulombStrength * ion.charge * p.charge) / (distSq + 220),
+              260
+            );
+            const fx = (dx / dist) * forceMag;
+            const fy = (dy / dist) * forceMag;
+
+            alongForce += fx * tx + fy * ty;
+            lateralForce += fx * sampleNow.nx + fy * sampleNow.ny;
+          }
+        }
+
+        // 4. Integrate acceleration -> velocity -> position
+        ion.alongSpeed += (alongForce / ion.mass) * dt;
+        ion.alongSpeed = Math.max(-220, Math.min(220, ion.alongSpeed));
+        ion.distance += ion.alongSpeed * dt;
+
+        ion.offsetVel += (lateralForce / ion.mass) * dt;
+        ion.offset += ion.offsetVel * dt;
+
+        // 5. Elastic boundary reflection off inner tube walls
+        const maxOffset = Math.max(2, TUBE_HALF_WIDTH - ion.radius - 2);
+        if (ion.offset > maxOffset) {
+          ion.offset = maxOffset;
+          ion.offsetVel *= -0.65;
+        } else if (ion.offset < -maxOffset) {
+          ion.offset = -maxOffset;
+          ion.offsetVel *= -0.65;
+        }
+      }
+
+      const sample = samplePath(metric, ion.distance);
+      ion.x = sample.x + sample.nx * ion.offset;
+      ion.y = sample.y + sample.ny * ion.offset;
+
+      if (dt > 0) {
+        ion.vx = (ion.x - prevX) / dt;
+        ion.vy = (ion.y - prevY) / dt;
         ion.trail.push({ x: ion.x, y: ion.y });
         if (ion.trail.length > 8) ion.trail.shift();
       }
