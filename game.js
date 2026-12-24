@@ -69,6 +69,7 @@
     moves: 0,
     polarity: 1, // 1 = positive (+), -1 = negative (-)
     isPaused: false,
+    loseReason: "",
     completedLevels: new Set(),
     feedback: {
       text: "",
@@ -156,6 +157,7 @@
     gameState.moves = 0;
     gameState.polarity = 1;
     gameState.isPaused = false;
+    gameState.loseReason = "";
 
     gameState.player.x = BASE_WIDTH / 2;
     gameState.player.y = BASE_HEIGHT / 2;
@@ -893,7 +895,22 @@
         if (tile.timer >= tile.crumbleDelay) {
           tile.timer = tile.crumbleDelay;
           tile.state = "crumbled";
-          showFeedback("Floor tile crumbled!", "#ff7b54", 1.2);
+          const onTile =
+            p.x >= tile.x && p.x <= tile.x + tile.w && p.y >= tile.y && p.y <= tile.y + tile.h;
+          if (onTile) {
+            gameState.lives = Math.max(0, gameState.lives - 1);
+            if (gameState.lives <= 0) {
+              gameState.mode = "gameover";
+              gameState.loseReason = "Fell into a crumbled floor pit.";
+              showFeedback("Out of lives!", "#ff7b54", 2.5);
+            } else {
+              p.x = BASE_WIDTH / 2;
+              p.y = BASE_HEIGHT / 2;
+              showFeedback(`Fell through! ${gameState.lives} lives left`, "#ff7b54", 1.8);
+            }
+          } else {
+            showFeedback("Floor tile crumbled!", "#ff7b54", 1.2);
+          }
         }
       }
     }
@@ -995,6 +1012,7 @@
     if (gameState.field.timeLimit > 0 && gameState.levelTime >= gameState.field.timeLimit) {
       gameState.levelTime = gameState.field.timeLimit;
       gameState.mode = "gameover";
+      gameState.loseReason = "Pressure time limit exceeded.";
       showFeedback("Pressure Limit Exceeded!", "#ff7b54", 3.0);
       return;
     }
@@ -1936,17 +1954,20 @@
         ctx.textBaseline = "middle";
         ctx.fillStyle = "#ff8a65";
         ctx.font = "700 36px system-ui, -apple-system, sans-serif";
-        ctx.fillText("Pressure Overload", cx, cy - 34);
+        ctx.fillText("Pressure Overload", cx, cy - 42);
+        ctx.fillStyle = "#ffd6c2";
+        ctx.font = "500 14px system-ui, -apple-system, sans-serif";
+        ctx.fillText(gameState.loseReason || "Objective failed.", cx, cy - 10);
         ctx.fillStyle = "#f8ecd9";
         ctx.font = "600 16px system-ui, -apple-system, sans-serif";
         ctx.fillText(
-          `Score ${Math.floor(gameState.score)} / ${level.targetScore}  •  Moves ${gameState.moves}`,
+          `Score ${Math.floor(gameState.score)} / ${level.targetScore}  •  Lives ${gameState.lives}  •  Moves ${gameState.moves}`,
           cx,
-          cy + 8
+          cy + 18
         );
         ctx.fillStyle = "#d8b382";
         ctx.font = "500 14px system-ui, -apple-system, sans-serif";
-        ctx.fillText("Press R to Retry  •  Esc for Menu", cx, cy + 44);
+        ctx.fillText("Press R to Retry  •  Esc for Menu", cx, cy + 52);
         ctx.restore();
       } else if (gameState.mode === "victory") {
         const isFinalLevel = level.id >= LEVELS.length;
