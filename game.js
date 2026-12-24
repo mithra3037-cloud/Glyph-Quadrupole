@@ -169,6 +169,9 @@
       { id: "A", x: BASE_WIDTH * 0.36, y: 245, radius: 18, fieldRadius: 145, charge: 1 },
       { id: "B", x: BASE_WIDTH * 0.64, y: 355, radius: 18, fieldRadius: 145, charge: -1 },
     ];
+    gameState.field.obeliskCooldown = [0, 0];
+    gameState.field.obeliskCharge = [1, -1];
+    gameState.field.obeliskPulse = [0, 0];
     gameState.field.draggedNodeIdx = -1;
     gameState.field.hoveredNodeIdx = -1;
     gameState.field.glyphs = [];
@@ -318,6 +321,7 @@
       togglePause();
     } else if (event.code === "KeyR" && (gameState.mode === "playing" || gameState.mode === "paused" || gameState.mode === "victory" || gameState.mode === "gameover")) {
       startGame();
+      showFeedback("Level Restarted", "#ffe28a", 1.1);
     } else if (event.code === "Space" && gameState.mode === "playing") {
       gameState.polarity *= -1;
       gameState.player.charge = gameState.polarity;
