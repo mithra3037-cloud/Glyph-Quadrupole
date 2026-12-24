@@ -136,6 +136,7 @@
       obeliskCharge: [1, -1],
       obeliskPulse: [0, 0],
       winds: [],
+      unstableTiles: [],
     },
 
     dust: [],
@@ -265,6 +266,7 @@
     gameState.field.windStrength = level.windStrength || 0;
     gameState.field.timeLimit = level.timeLimit || 0;
     initWindHazards();
+    initUnstableTiles();
     for (const ion of gameState.field.ions) {
       ion.baseSpeed *= level.ionSpeedScale || 1;
       ion.alongSpeed = ion.baseSpeed * gameState.polarity;
@@ -879,6 +881,49 @@
     }
   }
 
+  // --- Unstable Floor Tiles (crumble 2.0s after stepped on) ---
+  const UNSTABLE_TILE_SPECS = [
+    { x: 240, y: 120, w: 68, h: 52 },
+    { x: 446, y: 120, w: 68, h: 52 },
+    { x: 652, y: 120, w: 68, h: 52 },
+    { x: 240, y: 428, w: 68, h: 52 },
+    { x: 446, y: 428, w: 68, h: 52 },
+    { x: 652, y: 428, w: 68, h: 52 },
+  ];
+
+  function initUnstableTiles() {
+    gameState.field.unstableTiles = UNSTABLE_TILE_SPECS.map((t) => ({
+      ...t,
+      state: "intact", // "intact" | "crumbling" | "crumbled"
+      timer: 0,
+      crumbleDelay: 2.0,
+    }));
+  }
+
+  function updateUnstableTiles(dt) {
+    if (gameState.mode !== "playing") return;
+    const p = gameState.player;
+
+    for (const tile of gameState.field.unstableTiles) {
+      if (tile.state === "intact") {
+        const steppedOn =
+          p.x >= tile.x && p.x <= tile.x + tile.w && p.y >= tile.y && p.y <= tile.y + tile.h;
+        if (steppedOn) {
+          tile.state = "crumbling";
+          tile.timer = 0;
+          showFeedback("Unstable tile! Crumbles in 2.0s", "#ffb088", 1.1);
+        }
+      } else if (tile.state === "crumbling") {
+        tile.timer += dt;
+        if (tile.timer >= tile.crumbleDelay) {
+          tile.timer = tile.crumbleDelay;
+          tile.state = "crumbled";
+          showFeedback("Floor tile crumbled!", "#ff7b54", 1.2);
+        }
+      }
+    }
+  }
+
   // --- Moving Eroding Desert Wind Hazards ---
   function initWindHazards() {
     const strength = gameState.field.windStrength || 0;
@@ -938,6 +983,7 @@
     gameState.elapsed += dt;
     updateDust(dt);
     updateWindHazards(dt);
+    updateUnstableTiles(dt);
     updateQuadrupole(dt);
     updateIons(dt);
 
@@ -1586,6 +1632,63 @@
       ctx.restore();
     },
 
+    drawUnstableTiles() {
+      const tiles = gameState.field.unstableTiles;
+      if (!tiles.length || gameState.mode === "menu") return;
+
+      ctx.save();
+      for (const tile of tiles) {
+        if (tile.state === "crumbled") {
+          // Dark collapsed chasm pit
+          ctx.fillStyle = "rgba(18, 11, 7, 0.9)";
+          ctx.fillRect(tile.x + 2, tile.y + 2, tile.w - 4, tile.h - 4);
+          ctx.strokeStyle = "rgba(92, 60, 34, 0.7)";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(tile.x + 2, tile.y + 2, tile.w - 4, tile.h - 4);
+          continue;
+        }
+
+        const isCrumbling = tile.state === "crumbling";
+        const progress = isCrumbling ? tile.timer / tile.crumbleDelay : 0;
+        const shakeX = isCrumbling ? Math.sin(gameState.elapsed * 48) * (1.5 + progress * 2.5) : 0;
+        const shakeY = isCrumbling ? Math.cos(gameState.elapsed * 42) * (1.0 + progress * 1.5) : 0;
+        const tx = tile.x + shakeX;
+        const ty = tile.y + shakeY;
+
+        // Cracked sandstone slab
+        ctx.fillStyle = isCrumbling
+          ? `rgba(${Math.round(184 + progress * 48)}, ${Math.round(130 - progress * 45)}, ${Math.round(84 - progress * 35)}, 0.92)`
+          : "rgba(176, 132, 88, 0.85)";
+        ctx.fillRect(tx, ty, tile.w, tile.h);
+
+        ctx.strokeStyle = isCrumbling ? "rgba(255, 112, 68, 0.9)" : "rgba(74, 46, 24, 0.65)";
+        ctx.lineWidth = isCrumbling ? 2 : 1.4;
+        ctx.strokeRect(tx, ty, tile.w, tile.h);
+
+        // Fracture crack lines
+        ctx.strokeStyle = isCrumbling ? "rgba(44, 18, 10, 0.85)" : "rgba(74, 46, 24, 0.5)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(tx + tile.w * 0.2, ty);
+        ctx.lineTo(tx + tile.w * 0.45, ty + tile.h * 0.48);
+        ctx.lineTo(tx + tile.w * 0.82, ty + tile.h * 0.62);
+        ctx.moveTo(tx + tile.w * 0.45, ty + tile.h * 0.48);
+        ctx.lineTo(tx + tile.w * 0.3, ty + tile.h);
+        ctx.stroke();
+
+        // Exact 2.0s countdown bar while crumbling
+        if (isCrumbling) {
+          const remaining = Math.max(0, 1 - progress);
+          const barW = tile.w - 10;
+          ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+          ctx.fillRect(tx + 5, ty + tile.h - 9, barW, 4);
+          ctx.fillStyle = remaining > 0.35 ? "#ffcf70" : "#ff6b4a";
+          ctx.fillRect(tx + 5, ty + tile.h - 9, barW * remaining, 4);
+        }
+      }
+      ctx.restore();
+    },
+
     drawWindHazards() {
       const winds = gameState.field.winds;
       if (!winds.length || gameState.mode === "menu") return;
@@ -1919,6 +2022,7 @@
       this.drawGrid();
       this.drawCourtMarkings();
       this.drawDecorations();
+      this.drawUnstableTiles();
       this.drawIonTube();
       this.drawIons();
       this.drawAmbientField();
