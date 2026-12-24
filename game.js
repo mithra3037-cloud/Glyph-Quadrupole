@@ -444,6 +444,8 @@
           charge,
           radius: 7 + (i % 2) * 1.5,
           phase: i * 1.7 + spec.pathIdx * 0.9,
+          focused: false,
+          focusTime: 0,
           x: 0,
           y: 0,
           vx: 0,
@@ -550,8 +552,22 @@
         ion.vy = (ion.y - prevY) / dt;
         ion.trail.push({ x: ion.x, y: ion.y });
         if (ion.trail.length > 8) ion.trail.shift();
+
+        // Ion-focusing evaluation: reward ions guided near the tube centerline
+        const focusThreshold = 6.5;
+        ion.focused = Math.abs(ion.offset) <= focusThreshold;
+        if (ion.focused) {
+          ion.focusTime += dt;
+          if (gameState.mode === "playing") {
+            gameState.score = Math.round((gameState.score + dt * 2.5) * 10) / 10;
+          }
+        } else {
+          ion.focusTime = 0;
+        }
       }
     }
+
+    gameState.field.focusedCount = gameState.field.ions.filter((ion) => ion.focused).length;
   }
 
   // --- Ambient Dust Particles ---
@@ -1131,6 +1147,15 @@
         ctx.arc(ion.x, ion.y, ion.radius, 0, Math.PI * 2);
         ctx.fill();
 
+        // Focusing alignment ring (golden when centered in tube)
+        if (ion.focused) {
+          ctx.strokeStyle = "rgba(255, 232, 138, 0.85)";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(ion.x, ion.y, ion.radius + 3.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         // Orbiting spark dot
         const orbitAngle = gameState.elapsed * (isPos ? 4.2 : -4.2) + ion.phase;
         const ox = ion.x + Math.cos(orbitAngle) * (ion.radius + 4);
@@ -1367,7 +1392,7 @@
         ctx.fillStyle = "rgba(42, 26, 14, 0.85)";
         ctx.font = "600 12px ui-monospace, SFMono-Regular, Consolas, monospace";
         ctx.fillText(
-          `FPS ${gameState.perf.fps}  |  Score ${gameState.score}/${level.targetScore}  |  Time ${gameState.levelTime.toFixed(1)}s  |  Polarity ${gameState.polarity > 0 ? "+" : "−"}`,
+          `FPS ${gameState.perf.fps}  |  Score ${Math.floor(gameState.score)}/${level.targetScore}  |  Focus ${gameState.field.focusedCount || 0}/${gameState.field.ions.length}  |  Time ${gameState.levelTime.toFixed(1)}s  |  Polarity ${gameState.polarity > 0 ? "+" : "−"}`,
           122,
           gameState.height - 64
         );
