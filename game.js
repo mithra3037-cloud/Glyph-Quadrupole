@@ -51,6 +51,7 @@
     field: {
       nodes: [],
       glyphs: [],
+      ions: [],
       strength: 1.0,
     },
 
@@ -207,6 +208,87 @@
     gameState.input.pointer.isDown = false;
   }
 
+  // --- Drifting Ion Sprites ---
+  function getPathMetrics(pts) {
+    const segLengths = [];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const len = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      segLengths.push(len);
+      total += len;
+    }
+    return { pts, segLengths, total };
+  }
+
+  function samplePath(metric, distance) {
+    const { pts, segLengths, total } = metric;
+    let d = ((distance % total) + total) % total;
+    for (let i = 0; i < segLengths.length; i++) {
+      const seg = segLengths[i];
+      if (d <= seg || i === segLengths.length - 1) {
+        const t = seg > 0 ? d / seg : 0;
+        const a = pts[i];
+        const b = pts[i + 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = seg || 1;
+        return {
+          x: a.x + dx * t,
+          y: a.y + dy * t,
+          nx: -dy / len,
+          ny: dx / len,
+        };
+      }
+      d -= seg;
+    }
+    return { x: pts[0].x, y: pts[0].y, nx: 0, ny: 1 };
+  }
+
+  const TUBE_METRICS = TUBE_PATHS.map(getPathMetrics);
+
+  function initIons() {
+    gameState.field.ions = [];
+    const specs = [
+      { pathIdx: 0, count: 6, speed: 78 },
+      { pathIdx: 1, count: 3, speed: 62 },
+      { pathIdx: 2, count: 3, speed: 66 },
+    ];
+    for (const spec of specs) {
+      const total = TUBE_METRICS[spec.pathIdx].total;
+      for (let i = 0; i < spec.count; i++) {
+        const charge = (i + spec.pathIdx) % 2 === 0 ? 1 : -1;
+        gameState.field.ions.push({
+          pathIdx: spec.pathIdx,
+          distance: (total / spec.count) * i,
+          speed: spec.speed + (i % 3) * 10,
+          charge,
+          radius: 7 + (i % 2) * 1.5,
+          phase: i * 1.7 + spec.pathIdx * 0.9,
+          x: 0,
+          y: 0,
+          trail: [],
+        });
+      }
+    }
+    updateIons(0);
+  }
+
+  function updateIons(dt) {
+    for (const ion of gameState.field.ions) {
+      const metric = TUBE_METRICS[ion.pathIdx];
+      ion.distance += ion.speed * gameState.polarity * dt;
+      const sample = samplePath(metric, ion.distance);
+      const wobble = Math.sin(gameState.elapsed * 3.4 + ion.phase) * 5.5;
+      ion.x = sample.x + sample.nx * wobble;
+      ion.y = sample.y + sample.ny * wobble;
+
+      if (dt > 0) {
+        ion.trail.push({ x: ion.x, y: ion.y });
+        if (ion.trail.length > 8) ion.trail.shift();
+      }
+    }
+  }
+
   // --- Ambient Dust Particles ---
   function initDust() {
     gameState.dust = [];
@@ -237,6 +319,7 @@
   function updateFixed(dt) {
     gameState.elapsed += dt;
     updateDust(dt);
+    updateIons(dt);
 
     if (gameState.mode !== "playing") {
       return;
@@ -748,6 +831,59 @@
       ctx.restore();
     },
 
+    drawIons() {
+      ctx.save();
+      for (const ion of gameState.field.ions) {
+        const isPos = ion.charge > 0;
+        const rgb = isPos ? "110, 198, 255" : "255, 148, 102";
+
+        // Fading comet trail
+        for (let i = 0; i < ion.trail.length; i++) {
+          const pt = ion.trail[i];
+          const frac = (i + 1) / ion.trail.length;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, ion.radius * frac * 0.72, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${rgb}, ${(frac * 0.28).toFixed(3)})`;
+          ctx.fill();
+        }
+
+        // Pulsing outer halo
+        const pulse = 1 + 0.18 * Math.sin(gameState.elapsed * 5 + ion.phase);
+        const haloR = ion.radius * 2.1 * pulse;
+        const halo = ctx.createRadialGradient(ion.x, ion.y, 1, ion.x, ion.y, haloR);
+        halo.addColorStop(0, `rgba(${rgb}, 0.75)`);
+        halo.addColorStop(0.5, `rgba(${rgb}, 0.28)`);
+        halo.addColorStop(1, `rgba(${rgb}, 0)`);
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(ion.x, ion.y, haloR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Core orb
+        ctx.fillStyle = isPos ? "#8ed2ff" : "#ffb088";
+        ctx.beginPath();
+        ctx.arc(ion.x, ion.y, ion.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Orbiting spark dot
+        const orbitAngle = gameState.elapsed * (isPos ? 4.2 : -4.2) + ion.phase;
+        const ox = ion.x + Math.cos(orbitAngle) * (ion.radius + 4);
+        const oy = ion.y + Math.sin(orbitAngle) * (ion.radius + 4);
+        ctx.fillStyle = "#fff7e0";
+        ctx.beginPath();
+        ctx.arc(ox, oy, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Charge glyph
+        ctx.fillStyle = "#0e1520";
+        ctx.font = "700 10px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(isPos ? "+" : "−", ion.x, ion.y + 0.5);
+      }
+      ctx.restore();
+    },
+
     drawDust() {
       ctx.save();
       for (const mote of gameState.dust) {
@@ -834,6 +970,7 @@
       this.drawCourtMarkings();
       this.drawDecorations();
       this.drawIonTube();
+      this.drawIons();
       this.drawAmbientField();
       this.drawStructures();
       this.drawObelisks();
@@ -883,6 +1020,7 @@
 
     renderLevelCards();
     initDust();
+    initIons();
     resizeCanvas();
     showMenu();
 
