@@ -9,6 +9,12 @@
   const startBtn = document.getElementById("startBtn");
   const hudOverlay = document.getElementById("hudOverlay");
   const hudLevelLabel = document.getElementById("hudLevelLabel");
+  const hudIonStatus = document.getElementById("hudIonStatus");
+  const hudPolarity = document.getElementById("hudPolarity");
+  const hudScoreText = document.getElementById("hudScoreText");
+  const hudProgressFill = document.getElementById("hudProgressFill");
+  const pauseBtn = document.getElementById("pauseBtn");
+  const resetBtn = document.getElementById("resetBtn");
   const menuBtn = document.getElementById("menuBtn");
 
   // --- Constants ---
@@ -155,6 +161,22 @@
     hudOverlay.classList.add("hidden");
   }
 
+  function updateHUD() {
+    if (gameState.mode === "menu") return;
+    const level = getSelectedLevel();
+    const focused = gameState.field.focusedCount || 0;
+    const total = gameState.field.ions.length;
+    const scoreInt = Math.floor(gameState.score);
+    const pct = Math.max(0, Math.min(100, (gameState.score / level.targetScore) * 100));
+
+    hudIonStatus.textContent = `${focused} / ${total}`;
+    hudPolarity.textContent = gameState.polarity > 0 ? "+" : "−";
+    hudPolarity.classList.toggle("is-neg", gameState.polarity < 0);
+    hudScoreText.textContent = `${scoreInt} / ${level.targetScore}`;
+    hudProgressFill.style.width = `${pct.toFixed(1)}%`;
+    pauseBtn.textContent = gameState.isPaused ? "Resume" : "Pause";
+  }
+
   function startGame() {
     const level = getSelectedLevel();
     resetLevelState();
@@ -162,12 +184,14 @@
     hudLevelLabel.textContent = `Level ${level.id}: ${level.name}`;
     menuOverlay.classList.add("hidden");
     hudOverlay.classList.remove("hidden");
+    updateHUD();
   }
 
   function togglePause() {
     if (gameState.mode !== "playing" && gameState.mode !== "paused") return;
     gameState.isPaused = !gameState.isPaused;
     gameState.mode = gameState.isPaused ? "paused" : "playing";
+    updateHUD();
   }
 
   // --- Canvas Sizing ---
@@ -1584,6 +1608,7 @@
     }
 
     Renderer.render();
+    updateHUD();
     requestAnimationFrame(gameLoop);
   }
 
@@ -1597,6 +1622,8 @@
     canvas.addEventListener("contextmenu", handleContextMenu);
     window.addEventListener("pointerup", handlePointerUp);
     startBtn.addEventListener("click", startGame);
+    pauseBtn.addEventListener("click", togglePause);
+    resetBtn.addEventListener("click", startGame);
     menuBtn.addEventListener("click", showMenu);
 
     renderLevelCards();

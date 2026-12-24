@@ -28,8 +28,36 @@
       </section>
 
       <div class="hud-overlay hidden" id="hudOverlay">
-        <span class="hud-badge" id="hudLevelLabel">Level 1</span>
-        <button type="button" class="btn btn-secondary btn-sm" id="menuBtn">Menu</button>
+        <div class="hud-group hud-left">
+          <div class="hud-card">
+            <span class="hud-label">Sector</span>
+            <span class="hud-value" id="hudLevelLabel">Level 1: Calibration</span>
+          </div>
+          <div class="hud-card">
+            <span class="hud-label">Ions Focused</span>
+            <span class="hud-value" id="hudIonStatus">0 / 12</span>
+          </div>
+          <div class="hud-card">
+            <span class="hud-label">Polarity</span>
+            <span class="hud-value hud-polarity" id="hudPolarity">+</span>
+          </div>
+        </div>
+
+        <div class="hud-card hud-progress-card">
+          <div class="hud-progress-header">
+            <span class="hud-label">Focusing Progress</span>
+            <span class="hud-progress-text" id="hudScoreText">0 / 100</span>
+          </div>
+          <div class="hud-progress-track">
+            <div class="hud-progress-fill" id="hudProgressFill"></div>
+          </div>
+        </div>
+
+        <div class="hud-group hud-right">
+          <button type="button" class="btn btn-secondary btn-sm" id="pauseBtn">Pause</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="resetBtn">Reset</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="menuBtn">Menu</button>
+        </div>
       </div>
     </div>
   </main>
