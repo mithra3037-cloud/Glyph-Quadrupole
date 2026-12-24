@@ -50,8 +50,9 @@
       cycleInterval: 1.8,
       windStrength: 0.95,
       timeLimit: 75,
+      obeliskEtching: true,
       atmosphere: "high-pressure",
-      objective: "Stabilize the surging core through desert gales before pressure peaks!",
+      objective: "Use obelisk etching pulses (click or 1/2) to focus ions against desert gales!",
     },
     {
       id: 3,
@@ -131,6 +132,9 @@
         fieldRadius: 155,
         poles: [],
       },
+      obeliskCooldown: [0, 0],
+      obeliskCharge: [1, -1],
+      obeliskPulse: [0, 0],
     },
 
     dust: [],
@@ -356,6 +360,10 @@
       gameState.field.quadrupole.autoCycle = !gameState.field.quadrupole.autoCycle;
       gameState.field.quadrupole.cycleTimer = 0;
       showFeedback(gameState.field.quadrupole.autoCycle ? "Auto-Cycle: ON" : "Auto-Cycle: OFF");
+    } else if (event.code === "Digit1" && gameState.mode === "playing") {
+      triggerObeliskEtching(0);
+    } else if (event.code === "Digit2" && gameState.mode === "playing") {
+      triggerObeliskEtching(1);
     }
   }
 
@@ -434,6 +442,11 @@
         canvas.style.cursor = "grabbing";
       } else if (findPoleAt(gameState.input.pointer.x, gameState.input.pointer.y) >= 0) {
         alternateQuadrupolePhase();
+      } else {
+        const obIdx = findObeliskAt(gameState.input.pointer.x, gameState.input.pointer.y);
+        if (obIdx >= 0) {
+          triggerObeliskEtching(obIdx);
+        }
       }
     }
   }
@@ -478,6 +491,50 @@
       radius: 13,
       charge: (i % 2 === 0 ? 1 : -1) * q.phase,
     }));
+  }
+
+  function triggerObeliskEtching(index) {
+    const level = getSelectedLevel();
+    if (!level.obeliskEtching || gameState.mode !== "playing") return;
+    if (gameState.field.obeliskCooldown[index] > 0) {
+      showFeedback(`Obelisk ${index + 1} recharging...`, "#d8b382", 0.9);
+      return;
+    }
+
+    gameState.field.obeliskCharge[index] *= -1;
+    gameState.field.obeliskCooldown[index] = 2.8;
+    gameState.field.obeliskPulse[index] = 0.7;
+    gameState.moves += 1;
+
+    // Stabilizing etching pulse pulls ions on the corresponding side of the court toward the tube centerline
+    const targetLeft = index === 0;
+    let stabilized = 0;
+    for (const ion of gameState.field.ions) {
+      const isLeft = ion.x <= BASE_WIDTH / 2;
+      if (isLeft === targetLeft) {
+        ion.offset *= 0.25;
+        ion.offsetVel *= 0.2;
+        ion.hitFlash = 0.25;
+        stabilized += 1;
+      }
+    }
+
+    showFeedback(
+      `Obelisk ${index + 1} Etched! (${stabilized} ions focused)`,
+      gameState.field.obeliskCharge[index] > 0 ? "#8ed2ff" : "#ffb088",
+      1.3
+    );
+  }
+
+  function findObeliskAt(x, y) {
+    if (!getSelectedLevel().obeliskEtching) return -1;
+    for (let i = 0; i < OBELISKS.length; i++) {
+      const ob = OBELISKS[i];
+      if (x >= ob.x - 10 && x <= ob.x + ob.w + 10 && y >= ob.y - 10 && y <= ob.y + ob.h + 10) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   function alternateQuadrupolePhase() {
@@ -846,6 +903,15 @@
 
     if (gameState.feedback.timer > 0) {
       gameState.feedback.timer = Math.max(0, gameState.feedback.timer - dt);
+    }
+
+    for (let i = 0; i < 2; i++) {
+      if (gameState.field.obeliskCooldown[i] > 0) {
+        gameState.field.obeliskCooldown[i] = Math.max(0, gameState.field.obeliskCooldown[i] - dt);
+      }
+      if (gameState.field.obeliskPulse[i] > 0) {
+        gameState.field.obeliskPulse[i] = Math.max(0, gameState.field.obeliskPulse[i] - dt);
+      }
     }
 
     if (gameState.mode !== "playing") {
@@ -1307,6 +1373,37 @@
         ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(255, 224, 130, ${(0.65 + pulse * 0.35).toFixed(3)})`;
         ctx.fill();
+
+        // Level 2 obelisk-etching quadrupole indicator & pulse wave
+        const obIdx = OBELISKS.indexOf(ob);
+        if (getSelectedLevel().obeliskEtching && obIdx >= 0 && gameState.mode !== "menu") {
+          const isReady = gameState.field.obeliskCooldown[obIdx] <= 0;
+          const isPos = gameState.field.obeliskCharge[obIdx] > 0;
+          const rgb = isPos ? "110, 198, 255" : "255, 148, 102";
+
+          ctx.strokeStyle = isReady ? `rgba(${rgb}, 0.9)` : "rgba(220, 190, 140, 0.35)";
+          ctx.lineWidth = isReady ? 2.2 : 1.2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = isReady ? "#fff4d6" : "rgba(255, 244, 214, 0.5)";
+          ctx.font = "700 10px ui-monospace, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(isReady ? `[${obIdx + 1}]` : `${gameState.field.obeliskCooldown[obIdx].toFixed(1)}s`, cx, ob.y - 10);
+
+          const pulseT = gameState.field.obeliskPulse[obIdx];
+          if (pulseT > 0) {
+            const pNorm = 1 - pulseT / 0.7;
+            const ringR = 24 + pNorm * 220;
+            ctx.beginPath();
+            ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(${rgb}, ${((1 - pNorm) * 0.75).toFixed(3)})`;
+            ctx.lineWidth = 3 * (1 - pNorm) + 1;
+            ctx.stroke();
+          }
+        }
       }
       ctx.restore();
     },
