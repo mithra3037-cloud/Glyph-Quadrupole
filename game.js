@@ -34,6 +34,7 @@
       focusThreshold: 8.5,
       scoreRate: 3.0,
       autoCycle: false,
+      windStrength: 0,
       objective: "Guide ions down the centerline to calibrate the monolith.",
     },
     {
@@ -46,6 +47,7 @@
       focusThreshold: 7.0,
       scoreRate: 2.6,
       autoCycle: false,
+      windStrength: 0.35,
       objective: "Balance Nodes A & B across both bypass loops.",
     },
     {
@@ -58,6 +60,7 @@
       focusThreshold: 6.5,
       scoreRate: 2.5,
       autoCycle: true,
+      windStrength: 0.7,
       objective: "Hold focus through the alternating 4-pole field.",
     },
     {
@@ -70,6 +73,7 @@
       focusThreshold: 5.5,
       scoreRate: 2.4,
       autoCycle: true,
+      windStrength: 1.0,
       objective: "Master high-speed ion alignment to stabilize the core.",
     },
   ];
@@ -249,6 +253,7 @@
     gameState.field.quadrupole.autoCycle = Boolean(level.autoCycle);
     gameState.field.focusThreshold = level.focusThreshold || 6.5;
     gameState.field.scoreRate = level.scoreRate || 2.5;
+    gameState.field.windStrength = level.windStrength || 0;
     for (const ion of gameState.field.ions) {
       ion.baseSpeed *= level.ionSpeedScale || 1;
       ion.alongSpeed = ion.baseSpeed * gameState.polarity;
@@ -585,6 +590,13 @@
         // 2. Focusing spring toward tube centerline + gentle thermal oscillation
         const thermalTarget = Math.sin(gameState.elapsed * 2.8 + ion.phase) * 3.5;
         let lateralForce = (thermalTarget - ion.offset) * springK - ion.offsetVel * lateralDamping;
+
+        // 2b. Eroding desert wind (inactive on Level 1 where windStrength === 0)
+        const wind = gameState.field.windStrength || 0;
+        if (wind > 0 && gameState.mode === "playing") {
+          const gust = Math.sin(gameState.elapsed * 1.45 + ion.phase * 0.7) * 0.65 + 0.35;
+          lateralForce += gust * wind * 28;
+        }
 
         // 3. Quadrupole interaction (player + two linked control nodes)
         if (gameState.mode === "playing") {
