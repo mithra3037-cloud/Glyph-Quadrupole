@@ -43,6 +43,13 @@
     moves: 0,
     polarity: 1, // 1 = positive (+), -1 = negative (-)
     isPaused: false,
+    completedLevels: new Set(),
+    feedback: {
+      text: "",
+      color: "#ffe28a",
+      timer: 0,
+      duration: 1.4,
+    },
 
     player: {
       x: BASE_WIDTH / 2,
@@ -92,6 +99,21 @@
   };
 
   // --- Helpers ---
+  function showFeedback(text, color = "#ffe28a", duration = 1.3) {
+    gameState.feedback.text = text;
+    gameState.feedback.color = color;
+    gameState.feedback.timer = duration;
+    gameState.feedback.duration = duration;
+  }
+
+  function advanceToNextLevel() {
+    const idx = LEVELS.findIndex((lvl) => lvl.id === gameState.selectedLevelId);
+    const nextIdx = (idx + 1) % LEVELS.length;
+    gameState.selectedLevelId = LEVELS[nextIdx].id;
+    renderLevelCards();
+    startGame();
+  }
+
   function getSelectedLevel() {
     return LEVELS.find((lvl) => lvl.id === gameState.selectedLevelId) || LEVELS[0];
   }
@@ -241,11 +263,13 @@
       return;
     }
 
-    if (event.code === "Escape" && (gameState.mode === "playing" || gameState.mode === "paused")) {
+    if (event.code === "Escape" && (gameState.mode === "playing" || gameState.mode === "paused" || gameState.mode === "victory")) {
       showMenu();
+    } else if (event.code === "Enter" && gameState.mode === "victory") {
+      advanceToNextLevel();
     } else if (event.code === "KeyP" && (gameState.mode === "playing" || gameState.mode === "paused")) {
       togglePause();
-    } else if (event.code === "KeyR" && (gameState.mode === "playing" || gameState.mode === "paused")) {
+    } else if (event.code === "KeyR" && (gameState.mode === "playing" || gameState.mode === "paused" || gameState.mode === "victory")) {
       startGame();
     } else if (event.code === "Space" && gameState.mode === "playing") {
       gameState.polarity *= -1;
@@ -254,17 +278,22 @@
         node.charge *= -1;
       }
       gameState.moves += 1;
+      showFeedback(gameState.polarity > 0 ? "Polarity: Positive (+)" : "Polarity: Negative (−)", gameState.polarity > 0 ? "#8ed2ff" : "#ffb088");
     } else if (event.code === "KeyQ" && gameState.mode === "playing" && gameState.field.nodes[0]) {
       gameState.field.nodes[0].charge *= -1;
       gameState.moves += 1;
+      showFeedback(`Node A → ${gameState.field.nodes[0].charge > 0 ? "+" : "−"}`);
     } else if (event.code === "KeyE" && gameState.mode === "playing" && gameState.field.nodes[1]) {
       gameState.field.nodes[1].charge *= -1;
       gameState.moves += 1;
+      showFeedback(`Node B → ${gameState.field.nodes[1].charge > 0 ? "+" : "−"}`);
     } else if (event.code === "KeyF" && gameState.mode === "playing") {
       alternateQuadrupolePhase();
+      showFeedback(`4-Pole Phase: ${gameState.field.quadrupole.phase > 0 ? "+−+−" : "−+−+"}`);
     } else if (event.code === "KeyT" && gameState.mode === "playing") {
       gameState.field.quadrupole.autoCycle = !gameState.field.quadrupole.autoCycle;
       gameState.field.quadrupole.cycleTimer = 0;
+      showFeedback(gameState.field.quadrupole.autoCycle ? "Auto-Cycle: ON" : "Auto-Cycle: OFF");
     }
   }
 
@@ -745,11 +774,25 @@
     updateQuadrupole(dt);
     updateIons(dt);
 
+    if (gameState.feedback.timer > 0) {
+      gameState.feedback.timer = Math.max(0, gameState.feedback.timer - dt);
+    }
+
     if (gameState.mode !== "playing") {
       return;
     }
 
     gameState.levelTime += dt;
+
+    // Objective check: level complete when focusing score reaches targetScore
+    const level = getSelectedLevel();
+    if (gameState.score >= level.targetScore) {
+      gameState.score = level.targetScore;
+      gameState.mode = "victory";
+      gameState.completedLevels.add(level.id);
+      showFeedback(`Sector ${level.id} Stabilized!`, "#ffe28a", 3.0);
+      return;
+    }
 
     // Basic movement input (ready for full gameplay)
     const keys = gameState.input.keys;
@@ -1562,6 +1605,47 @@
         ctx.fillStyle = "#9bb0d1";
         ctx.font = "400 15px system-ui, -apple-system, sans-serif";
         ctx.fillText("Press P to resume or Esc for menu", cx, cy + 24);
+        ctx.restore();
+      } else if (gameState.mode === "victory") {
+        ctx.save();
+        ctx.fillStyle = "rgba(24, 16, 10, 0.68)";
+        ctx.fillRect(0, 0, gameState.width, gameState.height);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#ffe28a";
+        ctx.font = "700 36px system-ui, -apple-system, sans-serif";
+        ctx.fillText("Sector Stabilized!", cx, cy - 36);
+        ctx.fillStyle = "#f8ecd9";
+        ctx.font = "600 16px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          `Level ${level.id}: ${level.name}  •  Time ${gameState.levelTime.toFixed(1)}s  •  Moves ${gameState.moves}`,
+          cx,
+          cy + 6
+        );
+        ctx.fillStyle = "#d8b382";
+        ctx.font = "500 14px system-ui, -apple-system, sans-serif";
+        ctx.fillText("Press Enter for Next Level  •  R to Replay  •  Esc for Menu", cx, cy + 44);
+        ctx.restore();
+      }
+
+      // Floating real-time feedback toast
+      if (gameState.feedback.timer > 0 && gameState.mode !== "menu") {
+        const alpha = Math.min(1, gameState.feedback.timer / 0.35);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "700 14px system-ui, -apple-system, sans-serif";
+        const tw = ctx.measureText(gameState.feedback.text).width + 24;
+        ctx.fillStyle = "rgba(24, 16, 10, 0.86)";
+        ctx.beginPath();
+        ctx.roundRect(cx - tw / 2, 74, tw, 28, 999);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(224, 189, 130, 0.45)";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = gameState.feedback.color;
+        ctx.fillText(gameState.feedback.text, cx, 88);
         ctx.restore();
       }
     },
